@@ -236,6 +236,10 @@ def _(
 @app.cell
 def _(study):
     print(study.best_params, study.best_value)
+    best = study.best_trial
+    print(
+        f'Best params: {best.params}, best value: {best.value}, error_high={best.user_attrs.get("error_high")}, error_medium={best.user_attrs.get("error_medium")}, coverage_high={best.user_attrs.get("coverage_high")}, coverage_medium={best.user_attrs.get("coverage_medium")}'
+    )
 
 
 @app.cell
@@ -307,7 +311,7 @@ def _(
         comparison_medium,
         plots_high,
         plots_medium,
-        results_medium,
+        results_high,
     )
 
 
@@ -343,11 +347,11 @@ def _(
     compare_results,
     get_mars_data,
     plot_comparisons_big,
-    results_medium,
+    results_high,
 ):
     mars_results = get_mars_data(BMRB_IDS_TEST, BMRB_NAMES_TEST, DATA_DIR)
 
-    mars_new_comparison = compare_results(results_medium, mars_results)
+    mars_new_comparison = compare_results(results_high, mars_results)
 
     mars_plots = {
         **plot_comparisons_big(mars_new_comparison),

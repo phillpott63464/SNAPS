@@ -152,5 +152,10 @@ def _(comparison_high):
     comparison_high.to_clipboard()
 
 
+@app.cell
+def _(comparison_high):
+    comparison_high[comparison_high['err_rate_snaps'] > 0.5]
+
+
 if __name__ == '__main__':
     app.run()
