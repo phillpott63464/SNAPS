@@ -25,4 +25,4 @@ uv run pip download \
 tar -xzf .build/pynmrstar-src/pynmrstar-*.tar.gz \
   -C .build/pynmrstar-src
 
-$PYODIDE build .build/pynmrstar-src/pynmrstar-*
+RUSTUP_TOOLCHAIN="$RUST_TOOLCHAIN" "$PYODIDE" build .build/pynmrstar-src/pynmrstar-*
