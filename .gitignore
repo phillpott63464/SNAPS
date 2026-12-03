@@ -16,3 +16,9 @@
 *__marimo__*
 notebooks/layouts
 python/snaps.egg-info
+.build
+web_ui
+build
+public
+dist
+.build
