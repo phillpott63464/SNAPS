@@ -261,11 +261,11 @@ class SNAPSConfig(BaseModel):
         description='Whether to perform non-diagonal analysis',
     )
     cutoff_1: float = Field(
-        default=0.167,
+        default=3.514,
         description='Cutoff for medium confidence in tripletm2 strategy/non-diagonal analysis',
     )
     cutoff_2: float = Field(
-        default=4.37,
+        default=3.412,
         description='Cutoff for high confidence in tripletm2 strategy/non-diagonal analysis',
     )
 
