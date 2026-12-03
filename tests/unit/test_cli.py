@@ -41,7 +41,7 @@ def test_positional_and_common_options_build_expected_config(
         '--pred-chain',
         'C',
         '--output-type',
-        'csv',
+        'nef',
         '--strategy',
         'iterative',
     )
@@ -58,7 +58,7 @@ def test_positional_and_common_options_build_expected_config(
     assert config.pred_frame == 'frame_2'
     assert config.obs_chain == 'B'
     assert config.pred_chain == 'C'
-    assert config.output_type == 'csv'
+    assert config.output_type == 'nef'
     assert config.strategy == 'iterative'
 
 
