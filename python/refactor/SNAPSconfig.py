@@ -60,7 +60,7 @@ class SNAPSConfig(BaseModel):
     output_file: Optional[Path] = Field(
         default=None, description='Assignment output file'
     )
-    output_type: str = Field(
+    output_type: Literal['snaps', 'nef'] = Field(
         default='snaps', description='Assignment output format'
     )
     shift_output_file: Optional[Path] = Field(
