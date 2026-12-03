@@ -2,7 +2,6 @@ from typing import Optional
 
 import numpy as np
 import pandas as pd
-from line_profiler import profile
 from scipy.optimize import linear_sum_assignment
 from scipy.stats import multivariate_normal, norm
 
@@ -19,7 +18,6 @@ from refactor.strategies.utils.preprocessing import (
 class TripletStrategy(AssignmentStrategy):
     """Iterative triplet-informed assignment using sequential links."""
 
-    @profile
     def assign(self, data: ShiftData) -> AssignmentResult:
         self.validate_data(data.obs_shifts, data.pred_shifts, data.sequence)
         # Algorith from snaps.py
@@ -392,7 +390,6 @@ class TripletStrategy(AssignmentStrategy):
             allowed_links_matrix,
         )
 
-    @profile
     def calc_prob_matrix(self, obs, preds, sequence):
         prob_matrix = self._calc_prob_matrix(
             obs=obs, preds=preds, normalise_by='SS'
@@ -599,7 +596,6 @@ class TripletStrategy(AssignmentStrategy):
 
         return prob_matrix
 
-    @profile
     def create_generic_predictions(self, preds, sequence):
         """Create a set of predicted shifts based only on residue type.
         These can be used where there are missing predictions from the structure.
