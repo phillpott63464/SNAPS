@@ -132,7 +132,7 @@ def plot_comparisons(compared: pd.DataFrame) -> dict:
         y = np.arange(len(plot))
         fig, axes = plt.subplots(
             1,
-            3,
+            4,
             figsize=(18, max(5, 0.45 * len(plot) + 2)),
             gridspec_kw={'width_ratios': [1.4, 1, 1.1]},
         )
@@ -272,6 +272,38 @@ def plot_comparisons(compared: pd.DataFrame) -> dict:
         ax.legend()
         ax.grid(alpha=0.3)
 
+        ax = axes[3]
+        ax.scatter(
+            plot[err_rate_1],
+            plot[err_rate_2],
+            color='grey',
+            s=60,
+            alpha=0.85,
+        )
+        ax.plot([0, 1], [0, 1], color='k', ls='--', lw=0.8)
+        ax.set(
+            xlabel=f'Error rate {name_1}',
+            ylabel=f'Error rate {name_2}',
+            title=f'D. Error rate comparison\n(above diagonal: better for {name_1})',
+            xlim=(0.0, 1.0),
+            ylim=(0.0, 1.0),
+        )
+        # Bootstrap CI for the mean difference in error rates
+        differences = plot[err_rate_1] - plot[err_rate_2]
+        bootstrap = rng.choice(
+            differences, size=(10000, len(differences)), replace=True
+        ).mean(axis=1)
+        lo, hi = np.percentile(bootstrap, [2.5, 97.5])
+        ax.axvspan(
+            lo,
+            hi,
+            color='gold',
+            alpha=0.25,
+            label=f'Bootstrap 95% CI\n({lo:.2f} to {hi:.2f})',
+        )
+        ax.legend()
+        ax.grid(alpha=0.3)
+
         plt.tight_layout()
         plots[condition] = fig
 
@@ -301,7 +333,7 @@ def plot_comparisons_big(compared: pd.DataFrame) -> dict:
         if len(differences) == 0:
             continue
 
-        fig, axes = plt.subplots(1, 3, figsize=(16, 5))
+        fig, axes = plt.subplots(1, 4, figsize=(20, 5))
         fig.suptitle(
             f'{name_1} condition: {condition} vs {name_2}', fontsize=14
         )
@@ -441,6 +473,38 @@ def plot_comparisons_big(compared: pd.DataFrame) -> dict:
         )
         ax.legend(fontsize=8)
         ax.grid(alpha=0.3)
+
+        ax = axes[3]
+        ax.scatter(
+            plot[err_rate_1],
+            plot[err_rate_2],
+            color='grey',
+            s=60,
+            alpha=0.85,
+        )
+        ax.plot([0, 1], [0, 1], color='k', ls='--', lw=0.8)
+        ax.set(
+            xlabel=f'Error rate {name_1}',
+            ylabel=f'Error rate {name_2}',
+            title=f'D. Error rate comparison\n(above diagonal: better for {name_1})',
+            xlim=(0.0, 1.0),
+            ylim=(0.0, 1.0),
+        )
+        ax.grid(alpha=0.3)
+
+        # Bootstrap CI for the mean difference in error rates
+        differences = plot[err_rate_1] - plot[err_rate_2]
+        bootstrap = rng.choice(
+            differences, size=(10_000, len(differences)), replace=True
+        ).mean(axis=1)
+        lo, hi = np.percentile(bootstrap, [2.5, 97.5])
+        mean_diff = differences.mean()
+
+        ax.set_title(
+            f'D. Error rate comparison\n'
+            f'Mean difference ({name_1} − {name_2}): {mean_diff:.2f} '
+            f'(95% bootstrap CI {lo:.2f} to {hi:.2f})'
+        )
 
         fig.tight_layout()
         plots[condition] = fig
