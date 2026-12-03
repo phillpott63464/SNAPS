@@ -169,7 +169,7 @@ def run_triplet_default_analyzed(
             'seq_link_threshold_cb': 0.0116,
             'seq_link_threshold_co': 0.0285,
             'sequential_weight': 3.51,
-            'leave_one_out': True,
+            # 'leave_one_out': True,
         }
 
         output[bmrb_id][strategy] = strat_files
