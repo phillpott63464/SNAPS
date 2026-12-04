@@ -2,8 +2,6 @@ name: SNAPS
 
 on:
   workflow_dispatch:
-  push:
-    branches: ["master"]
   pull_request:
   schedule:
     # Run roughly every 15 days at 00:00 UTC
