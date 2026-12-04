@@ -11,23 +11,6 @@ async def _(mo):
     if sys.platform == "emscripten":
         import micropip
 
-        # Brittle stil
-        await micropip.install(
-            [
-                "numpy",
-                "pandas",
-                "scipy",
-                "pydantic",
-                "requests",
-                "bokeh",
-                "click",
-                "typer",
-                "biopython",
-                "tabulate",
-                "tqdm",
-                "pyyaml",
-            ]
-        )
         await micropip.install(
             str(
                 mo.notebook_location()
@@ -37,8 +20,12 @@ async def _(mo):
             deps=False,
         )
         await micropip.install(
+            str(mo.notebook_location() / 'public' / 'tornado-6.6.2-cp311-abi3-pyemscripten_2026_0_wasm32.whl'),
+            deps=False
+        )
+        await micropip.install(
             str(mo.notebook_location() / "public" / "snaps-0.1.0-py3-none-any.whl"),
-            deps=False,
+            deps=True,
         )
     deps_ready = True
     return (deps_ready,)
@@ -63,6 +50,7 @@ def _(mo):
     [SNAPS on GitHub](https://github.com/phillpott63464/SNAPS) · First load can
     take about 30 seconds while the Python runtime and packages initialize.
     """)
+    return
 
 
 @app.cell
@@ -201,7 +189,7 @@ def _(deps_ready, mo):
 
 
 @app.cell
-def _(deps_ready, mo):
+def _(deps_ready):
     assert deps_ready
 
     from refactor.SNAPS import COMMON_OPTIONS
@@ -318,7 +306,8 @@ def _(assignments, error_detail, error_message, mo, output_text):
                 ),
             ]
         )
-    result_view  # noqa: B018
+    result_view
+    return
 
 
 if __name__ == "__main__":
