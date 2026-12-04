@@ -185,31 +185,31 @@ class SNAPSConfig(BaseModel):
     pred_correction: bool = Field(
         default=False, description='Use prediction correction'
     )
-    pred_correction_file: str = Field(
+    pred_correction_file: Optional[Path] = Field(
         default_factory=lambda: _pred_correction_file(
             Path(tempfile.mkdtemp())
         ),
         description='File containing parameters for linear correction to predicted shifts',
     )
-    delta_correlation_mean_corrected_file: str = Field(
+    delta_correlation_mean_corrected_file: Optional[Path] = Field(
         default_factory=lambda: _delta_correlation_mean_corrected_file(
             Path(tempfile.mkdtemp())
         ),
         description='File containing mean prediction errors for corrected predictions',
     )
-    delta_correlation_cov_corrected_file: str = Field(
+    delta_correlation_cov_corrected_file: Optional[Path] = Field(
         default_factory=lambda: _delta_correlation_cov_corrected_file(
             Path(tempfile.mkdtemp())
         ),
         description='File containing prediction-error covariances for corrected predictions',
     )
-    delta_correlation_mean_file: str = Field(
+    delta_correlation_mean_file: Optional[Path] = Field(
         default_factory=lambda: _delta_correlation_mean_file(
             Path(tempfile.mkdtemp())
         ),
         description='File containing mean prediction errors',
     )
-    delta_correlation_cov_file: str = Field(
+    delta_correlation_cov_file: Optional[Path] = Field(
         default_factory=lambda: _delta_correlation_cov_file(
             Path(tempfile.mkdtemp())
         ),

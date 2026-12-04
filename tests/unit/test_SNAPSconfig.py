@@ -160,11 +160,15 @@ def test_complete(complete_config):
     assert config.use_ss_class_info == True
     assert config.delta_correlation == False
     assert config.pred_correction == True
-    assert config.pred_correction_file == 'custom/linear_model.csv'
-    assert config.delta_correlation_mean_corrected_file == 'custom/dd_mean.csv'
-    assert config.delta_correlation_cov_corrected_file == 'custom/dd_cov.csv'
-    assert config.delta_correlation_mean_file == 'custom/d_mean.csv'
-    assert config.delta_correlation_cov_file == 'custom/d_cov.csv'
+    assert config.pred_correction_file == Path('custom/linear_model.csv')
+    assert config.delta_correlation_mean_corrected_file == Path(
+        'custom/dd_mean.csv'
+    )
+    assert config.delta_correlation_cov_corrected_file == Path(
+        'custom/dd_cov.csv'
+    )
+    assert config.delta_correlation_mean_file == Path('custom/d_mean.csv')
+    assert config.delta_correlation_cov_file == Path('custom/d_cov.csv')
     assert config.strategy == 'triplet'
 
 
@@ -285,11 +289,15 @@ def test_cli_complete(complete_cli_overrides):
     assert config.use_ss_class_info == True
     assert config.delta_correlation == False
     assert config.pred_correction == True
-    assert config.pred_correction_file == 'cli/linear_model.csv'
-    assert config.delta_correlation_mean_corrected_file == 'cli/dd_mean.csv'
-    assert config.delta_correlation_cov_corrected_file == 'cli/dd_cov.csv'
-    assert config.delta_correlation_mean_file == 'cli/d_mean.csv'
-    assert config.delta_correlation_cov_file == 'cli/d_cov.csv'
+    assert config.pred_correction_file == Path('cli/linear_model.csv')
+    assert config.delta_correlation_mean_corrected_file == Path(
+        'cli/dd_mean.csv'
+    )
+    assert config.delta_correlation_cov_corrected_file == Path(
+        'cli/dd_cov.csv'
+    )
+    assert config.delta_correlation_mean_file == Path('cli/d_mean.csv')
+    assert config.delta_correlation_cov_file == Path('cli/d_cov.csv')
     assert config.strategy == 'triplet'
 
 
@@ -342,13 +350,15 @@ def test_cli_overrides_file(complete_config):
     assert config.strategy == 'iterative'
     assert config.iterate_until_consistent == True
     assert config.pred_correction == False
-    assert config.pred_correction_file == 'override/linear_model.csv'
-    assert (
-        config.delta_correlation_mean_corrected_file == 'override/dd_mean.csv'
+    assert config.pred_correction_file == Path('override/linear_model.csv')
+    assert config.delta_correlation_mean_corrected_file == Path(
+        'override/dd_mean.csv'
     )
-    assert config.delta_correlation_cov_corrected_file == 'override/dd_cov.csv'
-    assert config.delta_correlation_mean_file == 'override/d_mean.csv'
-    assert config.delta_correlation_cov_file == 'override/d_cov.csv'
+    assert config.delta_correlation_cov_corrected_file == Path(
+        'override/dd_cov.csv'
+    )
+    assert config.delta_correlation_mean_file == Path('override/d_mean.csv')
+    assert config.delta_correlation_cov_file == Path('override/d_cov.csv')
 
     # Values retained from YAML
     assert sorted(config.atom_set) == sorted(['H', 'N', 'CA', 'CB'])
