@@ -187,7 +187,7 @@ def _(deps_ready, mo):
     defaults = {
         key: field.default for key, field in SNAPSConfig.model_fields.items()
     }
-    return defaults, uis
+    return (uis,)
 
 
 @app.cell
@@ -225,7 +225,7 @@ def _(common_options, mo, uis):
 
 
 @app.cell
-def _(common, defaults, deps_ready, extra, mo, run_btn):
+def _(common, deps_ready, extra, mo, run_btn):
     import traceback
     from pathlib import Path
     from tempfile import TemporaryDirectory
@@ -263,12 +263,12 @@ def _(common, defaults, deps_ready, extra, mo, run_btn):
                         upload_path = work / f"{key}-{Path(upload.name).name}"
                         upload_path.write_bytes(upload.contents)
                         overrides[key] = upload_path
-                elif value != "" and value != defaults.get(key):
+                elif value != "":
                     overrides[key] = value
 
             overrides['hsqc_plot_file'] = work / f'{output_name}-hsqc.html'
             overrides['strip_plot_file'] = work / f'{output_name}-strip.html'
-        
+
             output_path = work / "output.txt"
             overrides["output_file"] = output_path
             config = build_config(cli_overrides=overrides)
@@ -278,7 +278,7 @@ def _(common, defaults, deps_ready, extra, mo, run_btn):
             output_text = output_path.read_text(encoding="utf-8")
             hsqc_path = Path(overrides["hsqc_plot_file"])
             strip_path = Path(overrides["strip_plot_file"])
-        
+
             hsqc_html = None
             if hsqc_path.is_file():
                 hsqc_file = hsqc_path.read_text(encoding="utf-8")
@@ -286,7 +286,7 @@ def _(common, defaults, deps_ready, extra, mo, run_btn):
                     '<iframe style="width:100%; height:800px; border:0" '
                     f'srcdoc="{html.escape(hsqc_file, quote=True)}"></iframe>'
                 )
-        
+
             strip_html = None
             if strip_path.is_file():
                 strip_file = strip_path.read_text(encoding="utf-8")
@@ -323,7 +323,6 @@ def _(
     overrides,
     strip_file,
     strip_html,
-    txt,
 ):
     if error_message:
         result_view = mo.vstack(
@@ -348,7 +347,7 @@ def _(
                 mo.ui.table(assignments, selection=None),
                 mo.download(
                     data=output_text.encode("utf-8"),
-                    filename=f'{output_name}-SNAPS.{"nef" if overrides["output_type"] == "nef" else txt}',
+                    filename=f'{output_name}-SNAPS.{"nef" if overrides["output_type"] == "nef" else 'txt'}',
                     mimetype="text/plain",
                     label="Download assignments",
                 ),
