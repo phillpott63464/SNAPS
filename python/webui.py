@@ -49,6 +49,8 @@ def _(mo):
 
     [SNAPS on GitHub](https://github.com/phillpott63464/SNAPS) · First load can
     take about 30 seconds while the Python runtime and packages initialize.
+
+    The default values should be the ideal. If they are not, please [raise an issue](https://github.com/phillpott63464/SNAPS/issues).
     """)
     return
 
