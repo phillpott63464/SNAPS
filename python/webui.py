@@ -230,6 +230,7 @@ def _(common, defaults, deps_ready, extra, mo, run_btn):
 
     from refactor.SNAPSconfig import build_config
     from refactor.SNAPSpipeline import run_pipeline
+    import html
 
     assert deps_ready
     mo.stop(not run_btn.value)
@@ -245,6 +246,7 @@ def _(common, defaults, deps_ready, extra, mo, run_btn):
     error_message = None
     error_detail = None
     output_text = None
+    output_name = None
     assignments = None
     try:
         with TemporaryDirectory() as temp_dir:
@@ -254,12 +256,17 @@ def _(common, defaults, deps_ready, extra, mo, run_btn):
                 if isinstance(value, (list, tuple)):
                     if value:
                         upload = value[0]
+                        if key == 'obs_file':
+                            output_name = Path(upload.name).stem
                         upload_path = work / f"{key}-{Path(upload.name).name}"
                         upload_path.write_bytes(upload.contents)
                         overrides[key] = upload_path
                 elif value != "" and value != defaults.get(key):
                     overrides[key] = value
 
+            overrides['hsqc_plot_file'] = work / f'{output_name}-hsqc.html'
+            overrides['strip_plot_file'] = work / f'{output_name}-strip.html'
+        
             output_path = work / "output.txt"
             overrides["output_file"] = output_path
             config = build_config(cli_overrides=overrides)
@@ -267,15 +274,55 @@ def _(common, defaults, deps_ready, extra, mo, run_btn):
             with mo.status.spinner("Running SNAPS…"):
                 result = run_pipeline(config)
             output_text = output_path.read_text(encoding="utf-8")
+            hsqc_path = Path(overrides["hsqc_plot_file"])
+            strip_path = Path(overrides["strip_plot_file"])
+        
+            hsqc_html = None
+            if hsqc_path.is_file():
+                hsqc_file = hsqc_path.read_text(encoding="utf-8")
+                hsqc_html = (
+                    '<iframe style="width:100%; height:800px; border:0" '
+                    f'srcdoc="{html.escape(hsqc_file, quote=True)}"></iframe>'
+                )
+        
+            strip_html = None
+            if strip_path.is_file():
+                strip_file = strip_path.read_text(encoding="utf-8")
+                strip_html = (
+                    '<iframe style="width:100%; height:800px; border:0" '
+                    f'srcdoc="{html.escape(strip_file, quote=True)}"></iframe>'
+                )
             assignments = result.assign_df
     except Exception as exc:  # noqa: BLE001
         error_message = f"{type(exc).__name__}: {exc}"
         error_detail = traceback.format_exc()
-    return assignments, error_detail, error_message, output_text
+    return (
+        assignments,
+        error_detail,
+        error_message,
+        hsqc_html,
+        output_name,
+        output_text,
+        overrides,
+        strip_file,
+        strip_html,
+    )
 
 
 @app.cell
-def _(assignments, error_detail, error_message, mo, output_text):
+def _(
+    assignments,
+    error_detail,
+    error_message,
+    hsqc_html,
+    mo,
+    output_name,
+    output_text,
+    overrides,
+    strip_file,
+    strip_html,
+    txt,
+):
     if error_message:
         result_view = mo.vstack(
             [
@@ -294,19 +341,39 @@ def _(assignments, error_detail, error_message, mo, output_text):
             ]
         )
     else:
-        result_view = mo.vstack(
-            [
+        outputs = [
                 mo.md("## Assignments"),
                 mo.ui.table(assignments, selection=None),
                 mo.download(
                     data=output_text.encode("utf-8"),
-                    filename="snaps-assignments.txt",
+                    filename=f'{output_name}-SNAPS.{"nef" if overrides["output_type"] == "nef" else txt}',
                     mimetype="text/plain",
                     label="Download assignments",
                 ),
             ]
-        )
+        if hsqc_html:
+            outputs += [
+                mo.md("## Labelled HSQC Plot"),
+                mo.Html(hsqc_html),
+            ]
+        if strip_html:
+            outputs += [
+                mo.md("## Strip plot"),
+                mo.Html(strip_html),
+                mo.download(
+                    data=strip_file.encode("utf-8"),
+                    filename=f'{output_name}-hsqc.html',
+                    mimetype='text/plain',
+                    label='Download strip plot'
+               )
+            ]
+        result_view = mo.vstack(outputs)
     result_view
+    return
+
+
+@app.cell(hide_code=True)
+def _():
     return
 
 
