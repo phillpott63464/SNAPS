@@ -59,11 +59,6 @@ def compare_results(
     # Instead now we'll read the sequence length from results_x['fasta_file'] using biopython
     # And if there is no fasta file then fall back to that
 
-    def sequence_length(path):
-        if pd.isna(path):
-            return np.nan
-        return len(next(SeqIO.parse(path, 'fasta')).seq)
-
     for tool in (name_1, name_2):
         fasta_col = f'fasta_file_{tool}'
         n_assign_col = f'n_assign_{tool}'
@@ -881,3 +876,9 @@ def read_psipred(file_path: str) -> list[dict]:
         flush_block()
 
     return records
+
+
+def sequence_length(path):
+    if pd.isna(path):
+        return np.nan
+    return len(next(SeqIO.parse(path, 'fasta')).seq)
