@@ -15,6 +15,7 @@ def _():
 def _():
     import contextlib
     import os
+    import traceback
     from pathlib import Path
 
     import optuna
@@ -44,6 +45,7 @@ def _():
         run_test_set,
         run_tripletm2,
         tqdm,
+        traceback,
         with_psipred_dir,
     )
 
@@ -122,6 +124,7 @@ def _(
     plot_optimization_history,
     run_tripletm2,
     tqdm,
+    traceback,
     with_psipred_dir,
 ):
     @with_psipred_dir
@@ -176,13 +179,16 @@ def _(
                 ):
                     try:
                         return objective(trial)
-                    except:
+                    except Exception:
+                        trial.set_user_attr(
+                            'error_traceback', traceback.format_exc()
+                        )
                         return 5
 
         study = optuna.create_study(
             direction='minimize',
-            study_name='Make tripletm2 as high correctness as possible whilst reducing error rate',
-            storage=f'sqlite:///{OUTPUT_DIR}/tripletm.db',
+            study_name='Make test_non_diagonal as high correctness as possible whilst reducing error rate',
+            storage=f'sqlite:///{OUTPUT_DIR}/test_non_diagonal.db',
             load_if_exists=True,
         )
 
