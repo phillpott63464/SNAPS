@@ -126,10 +126,6 @@ def _(
 ):
     @with_psipred_dir
     def _(psipred_dir):
-        MAX_ERROR_HIGH = 0.01
-        MAX_ERROR_MEDIUM = 0.05
-        MEDIUM_TIEBREAK = 0.001  # assumes both coverage metrics are in [0, 1]
-
         def objective(trial):
             cutoff_2 = trial.suggest_float('cutoff_2', 0, 10)
             cutoff_1 = trial.suggest_float('cutoff_1', 0, cutoff_2)
@@ -160,28 +156,18 @@ def _(
 
             error_high = comparison_high['err_rate_candidate'].mean()
             error_medium = comparison_medium['err_rate_candidate'].mean()
-
-            coverage_high = comparison_high['reliable_frac_candidate'].mean()
-
-            coverage_medium = comparison_medium[
-                'reliable_frac_candidate'
-            ].mean()
+            correct_high = comparison_high['correct_frac_candidate'].mean()
+            correct_medium = comparison_medium['correct_frac_candidate'].mean()
 
             trial.set_user_attr('error_high', error_high)
             trial.set_user_attr('error_medium', error_medium)
-            trial.set_user_attr('coverage_high', coverage_high)
-            trial.set_user_attr('coverage_medium', coverage_medium)
-            trial.set_constraint(
-                'error_high',
-                error_high - MAX_ERROR_HIGH,
-            )
-            trial.set_constraint(
-                'error_medium',
-                error_medium - MAX_ERROR_MEDIUM,
-            )
+            trial.set_user_attr('correct_high', correct_high)
+            trial.set_user_attr('correct_medium', correct_medium)
 
-            # Optuna minimizes: maximize high coverage, with medium as a small tie-breaker.
-            return -(coverage_high + MEDIUM_TIEBREAK * coverage_medium)
+            # Optuna minimizes: maximize coverage, minimise error0
+            high_term = correct_high - 10 * error_high
+            medium_term = (correct_medium - correct_high) - 3 * error_medium
+            return -(high_term + medium_term * 0.1)
 
         def silent_objective(trial):
             with open(os.devnull, 'w') as f:
@@ -195,7 +181,7 @@ def _(
 
         study = optuna.create_study(
             direction='minimize',
-            study_name='Make tripletm2 as high coverage as possible whilst remaining within 1% (high) and 5% (medium) error rate',
+            study_name='Make tripletm2 as high correctness as possible whilst reducing error rate',
             storage=f'sqlite:///{OUTPUT_DIR}/tripletm.db',
             load_if_exists=True,
         )
@@ -203,19 +189,10 @@ def _(
         n_trials = 300 - len(study.trials)
 
         optuna.logging.set_verbosity(optuna.logging.CRITICAL)
-        with tqdm(total=n_trials, desc='Optuna') as pbar:
+        with tqdm(total=n_trials, desc=study.study_name) as pbar:
 
             def callback(study, trial):
                 pbar.update(1)
-                try:
-                    best = study.best_trial
-                except ValueError:  # No feasible trial yet
-                    pbar.set_postfix(
-                        best=f'Trial {trial.number} is complete but no feasible trial exists yet.'
-                    )
-                else:
-                    string = f'Best params: {best.params}, best value: {best.value}, error_high={best.user_attrs.get("error_high")}, error_medium={best.user_attrs.get("error_medium")}, coverage_high={best.user_attrs.get("coverage_high")}, coverage_medium={best.user_attrs.get("coverage_medium")}'
-                    print(string)
 
                 fig = plot_optimization_history(study)
                 fig.show()
@@ -313,6 +290,11 @@ def _(
         plots_medium,
         results_high,
     )
+
+
+@app.cell
+def _(comparison_high):
+    comparison_high.columns
 
 
 @app.cell
