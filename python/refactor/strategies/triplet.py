@@ -331,8 +331,8 @@ class TripletStrategy(AssignmentStrategy):
                 allowed_links_matrix.columns.get_indexer(column_labels),
             ]
             mask = np.zeros(len(tmp), dtype=bool)
-            mask[tmp.index.get_indexer(rows.index)] = (
-                pd.notna(values) & (values == 0)
+            mask[tmp.index.get_indexer(rows.index)] = pd.notna(values) & (
+                values == 0
             )
             return mask
 

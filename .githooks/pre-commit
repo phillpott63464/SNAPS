@@ -25,4 +25,11 @@ done <<< "$git_local_vars"
 git worktree add --detach "$worktree" "$snapshot" >/dev/null
 cd "$worktree"
 
+./scripts/lint.sh
 ./scripts/version_tests.sh
+
+# Carry lint fixes from the temporary worktree into the commit's index.
+if ! git -C "$worktree" diff --quiet "$snapshot" --; then
+  git -C "$worktree" diff --binary "$snapshot" -- |
+    git -C "$repo_root" apply --cached
+fi
