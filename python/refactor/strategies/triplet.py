@@ -323,22 +323,32 @@ class TripletStrategy(AssignmentStrategy):
         tmp.loc[tmp['Num_good_links_p1'] > 0, 'Conf_p1'] = 'W'
         tmp.loc[tmp['Num_good_links_p1'] > 1, 'Conf_p1'] = 'S'
 
-        bad_link_m1 = pd.Series(False, index=tmp.index)
-        for idx, row in tmp_m1.iterrows():
-            allowed = allowed_links_matrix.at[
-                row['SS_name_m1'], row['SS_name']
-            ]
-            bad_link_m1.loc[idx] = pd.notna(allowed) and allowed == 0
+        allowed_values = allowed_links_matrix.to_numpy()
 
-        bad_link_p1 = pd.Series(False, index=tmp.index)
-        for idx, row in tmp_p1.iterrows():
-            allowed = allowed_links_matrix.at[
-                row['SS_name'], row['SS_name_p1']
+        def bad_link_mask(rows, row_labels, column_labels):
+            values = allowed_values[
+                allowed_links_matrix.index.get_indexer(row_labels),
+                allowed_links_matrix.columns.get_indexer(column_labels),
             ]
-            bad_link_p1.loc[idx] = pd.notna(allowed) and allowed == 0
+            mask = np.zeros(len(tmp), dtype=bool)
+            mask[tmp.index.get_indexer(rows.index)] = (
+                pd.notna(values) & (values == 0)
+            )
+            return mask
 
-        tmp.loc[bad_link_m1.to_numpy(), 'Conf_m1'] = 'X'
-        tmp.loc[bad_link_p1.to_numpy(), 'Conf_p1'] = 'X'
+        bad_link_m1 = bad_link_mask(
+            tmp_m1,
+            tmp_m1['SS_name_m1'],
+            tmp_m1['SS_name'],
+        )
+        bad_link_p1 = bad_link_mask(
+            tmp_p1,
+            tmp_p1['SS_name'],
+            tmp_p1['SS_name_p1'],
+        )
+
+        tmp.loc[bad_link_m1, 'Conf_m1'] = 'X'
+        tmp.loc[bad_link_p1, 'Conf_p1'] = 'X'
 
         tmp['Conf2'] = tmp['Conf_m1'] + tmp['Conf_p1']
         # Reorder letters eg WS -> SW
