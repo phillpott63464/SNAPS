@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root=$(git rev-parse --show-toplevel)
+cd "$repo_root"
+
+# Test the exact staged snapshot, so unstaged edits in this checkout are ignored.
+tree=$(git write-tree)
+head=$(git rev-parse HEAD)
+git_local_vars=$(git rev-parse --local-env-vars)
+snapshot=$(git -c user.name='Pre-commit tests' \
+  -c user.email='pre-commit-tests@localhost' \
+  commit-tree "$tree" -p "$head" -m 'temporary pre-commit test snapshot')
+
+worktree=$(mktemp -d "${TMPDIR:-/tmp}/hp-snaps-precommit.XXXXXX")
+cleanup() {
+  git worktree remove --force "$worktree" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT INT TERM
+
+while IFS= read -r git_var; do
+  unset "$git_var"
+done <<< "$git_local_vars"
+
+git worktree add --detach "$worktree" "$snapshot" >/dev/null
+cd "$worktree"
+
+./scripts/version_tests.sh
