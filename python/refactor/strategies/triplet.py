@@ -897,49 +897,99 @@ class TripletStrategy(AssignmentStrategy):
                 + ' dataframe does not have the correct columns'
             )
 
-        assign_df = pd.merge(
-            matching,
-            preds.loc[
-                :,
+        metadata = ['Res_N', 'Res_type', 'Pred_N', 'Pred_name', 'Dummy_res']
+        observed_columns = [
+            c for c in obs.columns if c in ['Dummy_SS'] + valid_atoms
+        ]
+        predicted_columns = [c for c in preds.columns if c in valid_atoms]
+        shared = set(observed_columns).intersection(predicted_columns)
+        added_columns = set(metadata + observed_columns + predicted_columns)
+        added_columns.update(c + '_pred' for c in shared)
+        can_gather = (
+            obs['SS_name'].is_unique
+            and preds['Res_name'].is_unique
+            and extra_cols.isdisjoint(added_columns)
+            and set(metadata).isdisjoint(observed_columns + predicted_columns)
+            and {'SS_name', 'Res_name'}.issubset(matching.columns)
+        )
+        if can_gather:
+            assign_df = matching.reset_index(drop=True)
+            predicted_rows = (
+                preds.set_index('Res_name')
+                .reindex(assign_df['Res_name'])
+                .reset_index(drop=True)
+            )
+            observed_rows = (
+                obs.set_index('SS_name')
+                .reindex(assign_df['SS_name'])
+                .reset_index(drop=True)
+            )
+            assign_df = pd.concat(
+                [assign_df, predicted_rows[metadata]], axis=1
+            )
+            assign_df = assign_df[
                 [
+                    'Res_name',
                     'Res_N',
                     'Res_type',
-                    'Res_name',
+                    'SS_name',
                     'Pred_N',
                     'Pred_name',
                     'Dummy_res',
-                ],
-            ],
-            on='Res_name',
-            how='left',
-        )
-        assign_df = assign_df[
-            [
-                'Res_name',
-                'Res_N',
-                'Res_type',
-                'SS_name',
-                'Pred_N',
-                'Pred_name',
-                'Dummy_res',
+                ]
+                + list(extra_cols)
             ]
-            + list(extra_cols)
-        ]
-        assign_df = pd.merge(
-            assign_df,
-            obs.loc[
-                :, obs.columns.isin(['SS_name', 'Dummy_SS'] + valid_atoms)
-            ],
-            on='SS_name',
-            how='left',
-        )
-        assign_df = pd.merge(
-            assign_df,
-            preds.loc[:, preds.columns.isin(valid_atoms + ['Res_name'])],
-            on='Res_name',
-            suffixes=('', '_pred'),
-            how='left',
-        )
+            predicted_atoms = predicted_rows[predicted_columns].rename(
+                columns={c: c + '_pred' for c in shared}
+            )
+            assign_df = pd.concat(
+                [assign_df, observed_rows[observed_columns], predicted_atoms],
+                axis=1,
+            )
+        else:
+            assign_df = pd.merge(
+                matching,
+                preds.loc[
+                    :,
+                    [
+                        'Res_N',
+                        'Res_type',
+                        'Res_name',
+                        'Pred_N',
+                        'Pred_name',
+                        'Dummy_res',
+                    ],
+                ],
+                on='Res_name',
+                how='left',
+            )
+            assign_df = assign_df[
+                [
+                    'Res_name',
+                    'Res_N',
+                    'Res_type',
+                    'SS_name',
+                    'Pred_N',
+                    'Pred_name',
+                    'Dummy_res',
+                ]
+                + list(extra_cols)
+            ]
+            assign_df = pd.merge(
+                assign_df,
+                obs.loc[
+                    :, obs.columns.isin(['SS_name', 'Dummy_SS'] + valid_atoms)
+                ],
+                on='SS_name',
+                how='left',
+            )
+            assign_df = pd.merge(
+                assign_df,
+                preds.loc[:, preds.columns.isin(valid_atoms + ['Res_name'])],
+                on='Res_name',
+                suffixes=('', '_pred'),
+                how='left',
+            )
 
         assign_df.index = (
             assign_df.SS_name
