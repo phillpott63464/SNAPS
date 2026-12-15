@@ -14,6 +14,23 @@ from refactor.strategies.utils.preprocessing import (
 )
 
 
+def _normalise_triplet_probabilities(
+    prob_matrix: pd.DataFrame,
+) -> pd.DataFrame:
+    """Alternately normalise columns and rows, retaining empty rows and columns."""
+    values = prob_matrix.to_numpy(dtype=float, copy=True)
+    for _ in range(20):
+        col_sums = np.nansum(values, axis=0)
+        col_sums[col_sums == 0] = 1
+        values /= col_sums
+        row_sums = np.nansum(values, axis=1)
+        row_sums[row_sums == 0] = 1
+        values /= row_sums[:, None]
+    return pd.DataFrame(
+        values, index=prob_matrix.index, columns=prob_matrix.columns
+    )
+
+
 @StrategyRegistry.register('triplet')
 class TripletStrategy(AssignmentStrategy):
     """Iterative triplet-informed assignment using sequential links."""
@@ -82,17 +99,9 @@ class TripletStrategy(AssignmentStrategy):
                 allowed_links_matrix=triplet_allowed_links_list[i],
                 normalise_by='SS',
             )
-            # Test of probability normalisation
-            for _ in range(20):
-                col_sums = triplet_prob_matrix.sum(axis=0).replace(0, 1)
-                triplet_prob_matrix = triplet_prob_matrix.div(
-                    col_sums, axis='columns'
-                )
-
-                row_sums = triplet_prob_matrix.sum(axis=1).replace(0, 1)
-                triplet_prob_matrix = triplet_prob_matrix.div(
-                    row_sums, axis='rows'
-                )
+            triplet_prob_matrix = _normalise_triplet_probabilities(
+                triplet_prob_matrix
+            )
 
             triplet_log_prob_matrix = self.calc_log_prob_matrix(
                 triplet_prob_matrix
