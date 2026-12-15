@@ -643,14 +643,10 @@ class TripletStrategy(AssignmentStrategy):
 
         # Create the generic shift predictions
         atom_list = ['H', 'N', 'C', 'CA', 'CB', 'HA']
-        for atom in atom_list:
-            generic_preds[atom] = np.nan
-
-        for res in residue_shifts.index:
-            for atom in atom_list:
-                generic_preds.loc[
-                    generic_preds.Res_type == res, atom
-                ] = residue_shifts.loc[res, atom]
+        generic_values = residue_shifts.reindex(generic_preds.Res_type)[
+            atom_list
+        ]
+        generic_preds[atom_list] = generic_values.to_numpy()
 
         # Create the i-1 and i+1 columns
         generic_preds.index = generic_preds.Res_name
