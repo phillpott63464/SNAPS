@@ -10,11 +10,17 @@ from scipy.optimize import linear_sum_assignment
 def normalise_triplet_values(values):
     # DataFrame.copy/to_numpy(copy=True) used column-major storage in this loop.
     values = np.array(values, dtype=float, copy=True, order='F')
+    # These values remain finite and bounded after each guarded division, so
+    # repeated NaN masks and copies can be avoided without changing the sums.
+    bounded = (
+        np.isfinite(values).all() and ((values >= 0) & (values <= 1)).all()
+    )
+    reduce = np.sum if bounded else np.nansum
     for _ in range(20):
-        sums = np.nansum(values, axis=0)
+        sums = reduce(values, axis=0)
         sums[sums == 0] = 1
         values /= sums
-        sums = np.nansum(values, axis=1)
+        sums = reduce(values, axis=1)
         sums[sums == 0] = 1
         values /= sums[:, None]
     return values
