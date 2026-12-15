@@ -11,6 +11,7 @@ from refactor.strategies.registry import StrategyRegistry
 from refactor.strategies.triplet_arrays import (
     ArrayAssignment,
     TripletArrayState,
+    _pandas_sum,
     log_probability_values,
     normalise_triplet_values,
     triplet_probability_values,
@@ -406,9 +407,9 @@ class TripletStrategy(AssignmentStrategy):
         preds = preds.copy()
         atoms = sorted(self.config.atom_set.intersection(obs.columns))
 
-        prob_matrix = pd.DataFrame(1.0, index=obs.index, columns=preds.index)
-        prob_matrix.index.name = 'SS_name'
-        prob_matrix.columns.name = 'Res_name'
+        row_labels = obs.index.rename('SS_name')
+        column_labels = preds.index.rename('Res_name')
+        prob_values = np.ones((len(obs), len(preds)), dtype=float, order='C')
 
         if delta_correlation is None:
             delta_correlation = self.config.delta_correlation
@@ -444,46 +445,27 @@ class TripletStrategy(AssignmentStrategy):
             predicted = preds[atom].to_numpy(dtype=float, na_value=np.nan)
             differences = predicted[None, :] - observed[:, None]
             differences[np.isnan(differences)] = 0.0
-            delta_atom = pd.DataFrame(
-                differences, index=obs.index, columns=preds.index
-            )
-
             if delta_correlation:
-                delta_list.append(delta_atom.values)
+                delta_list.append(differences)
             else:
                 if atom_res_sd is None:
-                    prob_atom = pd.DataFrame(
-                        norm.pdf(delta_atom, scale=atom_sd[atom]),
-                        index=obs.index,
-                        columns=preds.index,
-                    )
+                    atom_values = norm.pdf(differences, scale=atom_sd[atom])
                 else:
                     atom2 = atom
                     if atom2 in ('C_m1', 'CA_m1', 'CB_m1'):
-                        atom2 = atom2[:-3]  # Remove "_m1"
+                        atom2 = atom2[:-3]
                     elif atom2 in ('N_m1', 'N_p1'):
                         atom2 = 'N'
-
-                    # Calculate each residue type's probabilities in a NumPy
-                    # array, then build the DataFrame once.
-                    delta_values = delta_atom.to_numpy()
-                    prob_values = np.ones(delta_values.shape, dtype=float)
+                    atom_values = np.ones(differences.shape, dtype=float)
                     res_indices = atom_res_sd.index.get_indexer(
                         preds['Res_type']
                     )
                     known = res_indices >= 0
                     scales = atom_res_sd[atom2].to_numpy()[res_indices[known]]
-                    prob_values[:, known] = norm.pdf(
-                        delta_values[:, known], scale=scales[None, :]
+                    atom_values[:, known] = norm.pdf(
+                        differences[:, known], scale=scales[None, :]
                     )
-
-                    prob_atom = pd.DataFrame(
-                        prob_values,
-                        index=obs.index,
-                        columns=preds.index,
-                    )
-
-                prob_matrix = prob_matrix * prob_atom
+                prob_values = (prob_values.T * atom_values.T).T
 
         if delta_correlation:
             self.config.logger.info(
@@ -495,24 +477,20 @@ class TripletStrategy(AssignmentStrategy):
             delta_mat = np.moveaxis(delta_mat, 0, -1)
 
             mvn = multivariate_normal(d_mean, d_cov)
-            prob_matrix = pd.DataFrame(
-                mvn.pdf(delta_mat),
-                index=obs.index,
-                columns=preds.index,
-            )
+            prob_values = mvn.pdf(delta_mat)
 
         glycine_names = preds.loc[preds.Res_type == 'G', 'Res_name']
         proline_names = preds.loc[preds.Res_type == 'P', 'Res_name']
-        if prob_matrix.index.is_unique and prob_matrix.columns.is_unique:
-            glycine_columns = prob_matrix.columns.get_indexer(glycine_names)
-            proline_rows = prob_matrix.index.get_indexer(proline_names)
-            proline_columns = prob_matrix.columns.get_indexer(proline_names)
+        if row_labels.is_unique and column_labels.is_unique:
+            glycine_columns = column_labels.get_indexer(glycine_names)
+            proline_rows = row_labels.get_indexer(proline_names)
+            proline_columns = column_labels.get_indexer(proline_names)
             cb_rows = cb_m1_rows = np.array([], dtype=int)
             if 'CB' in obs.columns:
-                cb_rows = prob_matrix.index.get_indexer(
+                cb_rows = row_labels.get_indexer(
                     obs.loc[obs.CB.notna(), 'SS_name']
                 )
-                cb_m1_rows = prob_matrix.index.get_indexer(
+                cb_m1_rows = row_labels.get_indexer(
                     obs.loc[obs.CB_m1.notna(), 'SS_name']
                 )
             can_penalise = all(
@@ -529,17 +507,18 @@ class TripletStrategy(AssignmentStrategy):
             can_penalise = False
 
         if can_penalise:
-            values = np.array(prob_matrix.to_numpy(), copy=True, order='K')
+            values = prob_values
             values[np.ix_(cb_rows, glycine_columns)] *= glycine_CB_penalty
             values[np.ix_(cb_m1_rows, glycine_columns)] *= glycine_CB_penalty
             values[:, proline_columns] = 1e-100
             values[proline_rows, :] = 1e-100
             values[proline_rows, proline_columns] = 1.0
             values[values == 0] = 1e-100
-            prob_matrix = pd.DataFrame(
-                values, index=prob_matrix.index, columns=prob_matrix.columns
-            )
+            prob_values = values
         else:
+            prob_matrix = pd.DataFrame(
+                prob_values, index=row_labels, columns=column_labels
+            )
             # Penalise matches to glycine residues if the spin system has a CB.
             if 'CB' in obs.columns:
                 glycines = preds[preds.Res_type == 'G'].Res_name
@@ -563,16 +542,17 @@ class TripletStrategy(AssignmentStrategy):
             # Replace zero probabilities with a very small number.
             prob_matrix[prob_matrix == 0] = 1e-100
 
+            prob_values = prob_matrix.to_numpy()
+
         if normalise_by == 'Res':
-            prob_matrix = prob_matrix.div(
-                prob_matrix.sum(axis=0),
-                axis='columns',
-            )
+            prob_values = (
+                prob_values.T / _pandas_sum(prob_values, 0)[:, None]
+            ).T
         elif normalise_by == 'SS':
-            prob_matrix = prob_matrix.div(
-                prob_matrix.sum(axis=1),
-                axis='rows',
-            )
+            prob_values = (prob_values.T / _pandas_sum(prob_values, 1)).T
+        prob_matrix = pd.DataFrame(
+            prob_values, index=row_labels, columns=column_labels
+        )
 
         self.config.logger.info(
             'Calculated probability matrix (%dx%d)',
