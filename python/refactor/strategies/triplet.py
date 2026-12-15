@@ -8,6 +8,13 @@ from scipy.stats import multivariate_normal, norm
 from refactor.data_formats import AssignmentResult, ShiftData
 from refactor.strategies.base import AssignmentStrategy
 from refactor.strategies.registry import StrategyRegistry
+from refactor.strategies.triplet_arrays import (
+    ArrayAssignment,
+    TripletArrayState,
+    log_probability_values,
+    normalise_triplet_values,
+    triplet_probability_values,
+)
 from refactor.strategies.utils.misc import df_lookup
 from refactor.strategies.utils.preprocessing import (
     preprocess_obs_preds_triplet,
@@ -18,14 +25,9 @@ def _normalise_triplet_probabilities(
     prob_matrix: pd.DataFrame,
 ) -> pd.DataFrame:
     """Alternately normalise columns and rows, retaining empty rows and columns."""
-    values = prob_matrix.to_numpy(dtype=float, copy=True)
-    for _ in range(20):
-        col_sums = np.nansum(values, axis=0)
-        col_sums[col_sums == 0] = 1
-        values /= col_sums
-        row_sums = np.nansum(values, axis=1)
-        row_sums[row_sums == 0] = 1
-        values /= row_sums[:, None]
+    if isinstance(prob_matrix, np.ndarray):
+        return normalise_triplet_values(prob_matrix)
+    values = normalise_triplet_values(prob_matrix.to_numpy())
     return pd.DataFrame(
         values, index=prob_matrix.index, columns=prob_matrix.columns
     )
@@ -88,21 +90,11 @@ class TripletStrategy(AssignmentStrategy):
         self, data: ShiftData, included_pairs: Optional[pd.DataFrame] = None
     ) -> AssignmentResult:
         self.validate_data(data.obs_shifts, data.pred_shifts, data.sequence)
-        # Algorith from snaps.py
         obs, preds = self.preprocess_obs_preds(
             data.obs_shifts, data.pred_shifts
         )
-        prob_matrix = self.calc_prob_matrix(
+        probability = self.calc_prob_matrix(
             obs=obs, preds=preds, sequence=data.sequence
-        )
-        log_prob_matrix = self.calc_log_prob_matrix(prob_matrix)
-        base_log_prob_matrix = log_prob_matrix.copy()
-        assign_df, initial_matching = self.assign_from_preds(
-            obs=obs,
-            preds=preds,
-            log_prob_matrix=log_prob_matrix,
-            base_log_prob_matrix=base_log_prob_matrix,
-            inc=included_pairs,
         )
         thresholds = {
             'CA': self.config.seq_link_threshold_ca
@@ -115,80 +107,64 @@ class TripletStrategy(AssignmentStrategy):
             if self.config.seq_link_threshold_co is not None
             else self.config.seq_link_threshold,
         }
-        mismatch_matrices = (
+        matrices = (
             self.calc_mismatch_matrix(obs, thresholds)
-            if self.sequential_atoms_present(assign_df.columns)
+            if self.sequential_atoms_present(obs.columns)
             else None
         )
-        assign_df, initial_allowed_links = self.add_consistency_info(
-            assign_df=assign_df,
-            obs=obs,
-            preds=preds,
-            thresholds=thresholds,
-            mismatch_matrices=mismatch_matrices,
+        state = TripletArrayState(
+            obs,
+            preds,
+            probability,
+            self.config,
+            included_pairs,
+            matrices,
+            _classify_link_confidence,
+            self.make_assign_df,
         )
-
-        triplet_prob_matrix = prob_matrix.copy()
-        triplet_log_prob_matrix = log_prob_matrix.copy()
-        triplet_assign_df = assign_df.copy()
-        triplet_matching = initial_matching
-        triplet_allowed_links_matrix = initial_allowed_links
-
-        triplet_prob_list = [triplet_prob_matrix]
-        triplet_log_prob_list = [triplet_log_prob_matrix]
-        triplet_matching_list = [triplet_matching]
-        triplet_assign_df_list = [triplet_assign_df]
-        triplet_allowed_links_list = [triplet_allowed_links_matrix]
-        for i in range(self.config.triplet_prob_iterations):
-            triplet_prob_matrix = self.calc_triplet_prob_matrix(
-                prob_matrix=triplet_prob_list[i],
-                allowed_links_matrix=triplet_allowed_links_list[i],
-                normalise_by='SS',
+        values = np.array(probability.to_numpy(), copy=True, order='K')
+        log_values = self.calc_log_prob_matrix(values)
+        base_scores = np.array(log_values, order='F', copy=True)
+        record, _ = self.assign_from_preds(
+            obs=state,
+            preds=None,
+            log_prob_matrix=log_values,
+            base_log_prob_matrix=base_scores,
+            inc=included_pairs,
+        )
+        record, allowed = self.add_consistency_info(
+            record, state, None, thresholds, mismatch_matrices=matrices
+        )
+        records = [record]
+        values = np.array(values, order='F', copy=True)
+        log_values = np.array(log_values, order='F', copy=True)
+        for _ in range(self.config.triplet_prob_iterations):
+            values = self.calc_triplet_prob_matrix(
+                values, allowed, normalise_by='SS'
             )
-            triplet_prob_matrix = _normalise_triplet_probabilities(
-                triplet_prob_matrix
-            )
-
-            triplet_log_prob_matrix = self.calc_log_prob_matrix(
-                triplet_prob_matrix
-            )
-            triplet_assign_df, triplet_matching = self.assign_from_preds(
-                obs=obs,
-                preds=preds,
-                log_prob_matrix=triplet_log_prob_matrix,
-                base_log_prob_matrix=base_log_prob_matrix,
+            values = _normalise_triplet_probabilities(values)
+            log_values = self.calc_log_prob_matrix(values)
+            record, _ = self.assign_from_preds(
+                obs=state,
+                preds=None,
+                log_prob_matrix=log_values,
+                base_log_prob_matrix=base_scores,
                 inc=included_pairs,
             )
-            (
-                triplet_assign_df,
-                triplet_allowed_links_matrix,
-            ) = self.add_consistency_info(
-                assign_df=triplet_assign_df,
-                obs=obs,
-                preds=preds,
-                thresholds=thresholds,
-                mismatch_matrices=mismatch_matrices,
+            record, _ = self.add_consistency_info(
+                record, state, None, thresholds, mismatch_matrices=matrices
             )
-
-            triplet_prob_list += [triplet_prob_matrix]
-            triplet_log_prob_list += [triplet_log_prob_matrix]
-            triplet_matching_list += [triplet_matching]
-            triplet_assign_df_list += [triplet_assign_df]
-            triplet_allowed_links_list += [triplet_allowed_links_matrix]
-
+            records.append(record)
+        frames = [state.assignment_frame(r, base_scores) for r in records]
         return AssignmentResult(
-            assignments=triplet_matching_list[-1],
-            log_prob_matrix=triplet_log_prob_list[-1],
-            assign_df=triplet_assign_df_list[-1],
-            assign_dfs=triplet_assign_df_list,
-            # mismatch_matrix=mismatch_matrix,
-            confidence=assign_df[['SS_name', 'Res_name', 'Confidence']]
-            if 'Confidence' in assign_df
-            else None,
-            metadata={
-                'strategy': 'triplet',
-                'config': self.config,
-            },
+            assignments=state.matching_frame(records[-1]),
+            log_prob_matrix=pd.DataFrame(
+                log_values, index=state.rows, columns=state.columns
+            ),
+            assign_df=frames[-1],
+            assign_dfs=frames,
+            confidence=frames[0][['SS_name', 'Res_name', 'Confidence']].copy(),
+            metadata={'strategy': 'triplet', 'config': self.config},
         )
 
     def assign_from_preds(
@@ -209,6 +185,9 @@ class TripletStrategy(AssignmentStrategy):
             First column has the index names, second has the column names.
         exc: a DataFrame of (row, col) pairs which may not be part of the assignment.
         """
+        if isinstance(obs, TripletArrayState):
+            record = obs.solve(log_prob_matrix)
+            return record, (record.rows, record.columns)
         log_prob_matrix = log_prob_matrix.copy()
         base_log_prob_matrix = base_log_prob_matrix.copy()
         log_prob_matrix.index.name = 'SS_name'
@@ -237,6 +216,8 @@ class TripletStrategy(AssignmentStrategy):
         each residue
         """
 
+        if isinstance(assign_df, ArrayAssignment):
+            return obs.add_consistency(assign_df), obs.allowed
         assign_df = assign_df.copy()
 
         # First check if there are any sequential atoms
@@ -746,6 +727,8 @@ class TripletStrategy(AssignmentStrategy):
         Returns
         A DataFrame containing the log probabilities
         """
+        if isinstance(prob_matrix, np.ndarray):
+            return log_probability_values(prob_matrix)
         values = prob_matrix.to_numpy()
         zeroes = values == 0
         if zeroes.any():
@@ -843,6 +826,13 @@ class TripletStrategy(AssignmentStrategy):
         summed over all possible triplets, accounting for allowed sequential links.
 
         """
+        if isinstance(prob_matrix, np.ndarray):
+            return triplet_probability_values(
+                prob_matrix,
+                allowed_links_matrix,
+                self.config.sequential_weight,
+                normalise_by,
+            )
         left_matrix = allowed_links_matrix.transpose().dot(prob_matrix)
         right_matrix = allowed_links_matrix.dot(prob_matrix)
 
