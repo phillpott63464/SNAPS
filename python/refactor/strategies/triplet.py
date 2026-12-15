@@ -281,11 +281,10 @@ class TripletStrategy(AssignmentStrategy):
 
         Acceptable pairs are (C, C_m1), (CA, C_Am1), (CB,C_Bm1)"""
 
-        i_atoms = pd.Series(['C', 'CA', 'CB'])
-        i_m1_atoms = pd.Series(['C_m1', 'CA_m1', 'CB_m1'])
-        seq_atoms = i_atoms.isin(atom_list) & i_m1_atoms.isin(atom_list)
-
-        return seq_atoms.any()
+        return any(
+            atom in atom_list and atom + '_m1' in atom_list
+            for atom in ('C', 'CA', 'CB')
+        )
 
     def check_matching_consistency(
         self,
