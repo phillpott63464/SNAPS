@@ -63,11 +63,17 @@ class TripletStrategy(AssignmentStrategy):
             if self.config.seq_link_threshold_co is not None
             else self.config.seq_link_threshold,
         }
+        mismatch_matrices = (
+            self.calc_mismatch_matrix(obs, thresholds)
+            if self.sequential_atoms_present(assign_df.columns)
+            else None
+        )
         assign_df, _ = self.add_consistency_info(
             assign_df=assign_df,
             obs=obs,
             preds=preds,
             thresholds=thresholds,
+            mismatch_matrices=mismatch_matrices,
         )
 
         triplet_prob_matrix = prob_matrix.copy()
@@ -86,6 +92,7 @@ class TripletStrategy(AssignmentStrategy):
             obs=obs,
             preds=preds,
             thresholds=thresholds,
+            mismatch_matrices=mismatch_matrices,
         )
 
         triplet_prob_list = [triplet_prob_matrix]
@@ -120,6 +127,7 @@ class TripletStrategy(AssignmentStrategy):
                 obs=obs,
                 preds=preds,
                 thresholds=thresholds,
+                mismatch_matrices=mismatch_matrices,
             )
 
             triplet_prob_list += [triplet_prob_matrix]
@@ -182,7 +190,9 @@ class TripletStrategy(AssignmentStrategy):
         )
         return (assign_df, matching)
 
-    def add_consistency_info(self, assign_df, obs, preds, thresholds):
+    def add_consistency_info(
+        self, assign_df, obs, preds, thresholds, mismatch_matrices=None
+    ):
         """Find maximum mismatch and number of 'significant' mismatches for
         each residue
         """
@@ -192,7 +202,7 @@ class TripletStrategy(AssignmentStrategy):
         # First check if there are any sequential atoms
         if self.sequential_atoms_present(assign_df.columns):
             tmp, allowed_links_matrix = self.check_matching_consistency(
-                assign_df, obs, preds, thresholds
+                assign_df, obs, preds, thresholds, mismatch_matrices
             )
             assign_df = assign_df.merge(tmp, how='left')
             self.config.logger.info('Finished checking assignment consistency')
@@ -229,6 +239,7 @@ class TripletStrategy(AssignmentStrategy):
         obs,
         preds,
         thresholds: dict,
+        mismatch_matrices=None,
     ):
         """Calculate mismatch scores and assignment confidence for a given matching
 
@@ -240,12 +251,13 @@ class TripletStrategy(AssignmentStrategy):
         matching: a DataFrame with Res_name and SS_name columns
         thresholds: the maximum allowed mismatch for a good sequential link / Ca Cb Co
         """
-        # Create mismatch matrix if it doesn't already exist
+        if mismatch_matrices is None:
+            mismatch_matrices = self.calc_mismatch_matrix(obs, thresholds)
         (
             mismatch_matrix,
             consistent_links_matrix,
             allowed_links_matrix,
-        ) = self.calc_mismatch_matrix(obs, thresholds)
+        ) = mismatch_matrices
 
         # Add Res_name_m1 and Res_name_p1 columns to matching DataFrame
         matching = matching.copy()
@@ -859,8 +871,15 @@ class TripletStrategy(AssignmentStrategy):
 
         # A spin system with no allowed neighbour gives an all-zero row.
         # Treat that as "no information" rather than "impossible".
-        left_matrix = left_matrix.where(left_matrix.sum(axis=1) > 0, 1.0)
-        right_matrix = right_matrix.where(right_matrix.sum(axis=1) > 0, 1.0)
+        def fill_empty_rows(matrix):
+            values = matrix.to_numpy(copy=True)
+            values[~(np.nansum(values, axis=1) > 0), :] = 1.0
+            return pd.DataFrame(
+                values, index=matrix.index, columns=matrix.columns
+            )
+
+        left_matrix = fill_empty_rows(left_matrix)
+        right_matrix = fill_empty_rows(right_matrix)
 
         left_matrix = left_matrix.shift(1, axis=1).fillna(1)
         right_matrix = right_matrix.shift(-1, axis=1).fillna(1)
