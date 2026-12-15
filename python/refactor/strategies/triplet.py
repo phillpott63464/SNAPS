@@ -520,28 +520,67 @@ class TripletStrategy(AssignmentStrategy):
                 columns=preds.index,
             )
 
-        # Penalise matches to glycine residues if the spin system has a CB.
-        if 'CB' in obs.columns:
-            glycines = preds[preds.Res_type == 'G'].Res_name
-            obs_CB = obs[~obs.CB.isna()].SS_name
+        glycine_names = preds.loc[preds.Res_type == 'G', 'Res_name']
+        proline_names = preds.loc[preds.Res_type == 'P', 'Res_name']
+        if prob_matrix.index.is_unique and prob_matrix.columns.is_unique:
+            glycine_columns = prob_matrix.columns.get_indexer(glycine_names)
+            proline_rows = prob_matrix.index.get_indexer(proline_names)
+            proline_columns = prob_matrix.columns.get_indexer(proline_names)
+            cb_rows = cb_m1_rows = np.array([], dtype=int)
+            if 'CB' in obs.columns:
+                cb_rows = prob_matrix.index.get_indexer(
+                    obs.loc[obs.CB.notna(), 'SS_name']
+                )
+                cb_m1_rows = prob_matrix.index.get_indexer(
+                    obs.loc[obs.CB_m1.notna(), 'SS_name']
+                )
+            can_penalise = all(
+                (indices >= 0).all()
+                for indices in (
+                    glycine_columns,
+                    proline_rows,
+                    proline_columns,
+                    cb_rows,
+                    cb_m1_rows,
+                )
+            )
+        else:
+            can_penalise = False
 
-            prob_matrix.loc[obs_CB, glycines] *= glycine_CB_penalty
+        if can_penalise:
+            values = np.array(prob_matrix.to_numpy(), copy=True, order='K')
+            values[np.ix_(cb_rows, glycine_columns)] *= glycine_CB_penalty
+            values[np.ix_(cb_m1_rows, glycine_columns)] *= glycine_CB_penalty
+            values[:, proline_columns] = 1e-100
+            values[proline_rows, :] = 1e-100
+            values[proline_rows, proline_columns] = 1.0
+            values[values == 0] = 1e-100
+            prob_matrix = pd.DataFrame(
+                values, index=prob_matrix.index, columns=prob_matrix.columns
+            )
+        else:
+            # Penalise matches to glycine residues if the spin system has a CB.
+            if 'CB' in obs.columns:
+                glycines = preds[preds.Res_type == 'G'].Res_name
+                obs_CB = obs[~obs.CB.isna()].SS_name
 
-            glycines_m1 = preds[preds.Res_type == 'G'].Res_name
-            obs_CB_m1 = obs[~obs.CB_m1.isna()].SS_name
+                prob_matrix.loc[obs_CB, glycines] *= glycine_CB_penalty
 
-            prob_matrix.loc[obs_CB_m1, glycines_m1] *= glycine_CB_penalty
+                glycines_m1 = preds[preds.Res_type == 'G'].Res_name
+                obs_CB_m1 = obs[~obs.CB_m1.isna()].SS_name
 
-        # Pair up proline dummy spin systems with the appropriate residue.
-        prolines = preds[preds.Res_type == 'P'].Res_name
-        prob_matrix.loc[:, prolines] = 1e-100
-        prob_matrix.loc[prolines, :] = 1e-100
+                prob_matrix.loc[obs_CB_m1, glycines_m1] *= glycine_CB_penalty
 
-        for x in prolines:
-            prob_matrix.loc[x, x] = 1.0
+            # Pair up proline dummy spin systems with the appropriate residue.
+            prolines = preds[preds.Res_type == 'P'].Res_name
+            prob_matrix.loc[:, prolines] = 1e-100
+            prob_matrix.loc[prolines, :] = 1e-100
 
-        # Replace zero probabilities with a very small number.
-        prob_matrix[prob_matrix == 0] = 1e-100
+            for x in prolines:
+                prob_matrix.loc[x, x] = 1.0
+
+            # Replace zero probabilities with a very small number.
+            prob_matrix[prob_matrix == 0] = 1e-100
 
         if normalise_by == 'Res':
             prob_matrix = prob_matrix.div(
