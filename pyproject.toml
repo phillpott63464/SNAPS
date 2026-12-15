@@ -36,6 +36,7 @@ dependencies = [
     "plotly>=7.1.0",
     "click==8.1.8",
     "requests>=2.32.4",
+    "tqdm>=4.70.1",
 ]
 
 [dependency-groups]
