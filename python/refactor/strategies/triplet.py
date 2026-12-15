@@ -650,9 +650,14 @@ class TripletStrategy(AssignmentStrategy):
         preds_m1.index = (
             preds_m1.Res_name_p1
         )  # Note _p1, because we need to transfer the chemical shift to the i+1 residue!
+        generic_pred_m1s = ['C', 'CA', 'CB', 'N']
+        # Make sure generic_pred_m1s are in preds_m1.columns
+        generic_pred_m1s = [
+            x for x in generic_pred_m1s if x in preds_m1.columns
+        ]
         generic_preds = pd.merge(
             generic_preds,
-            preds_m1[['C', 'CA', 'CB', 'N']],
+            preds_m1[generic_pred_m1s],
             how='left',
             left_index=True,
             right_index=True,
