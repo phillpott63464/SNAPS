@@ -46,7 +46,7 @@ def compare_results(
             aggregations['fasta_file'] = ('fasta_file', 'first')
 
         grouped = frame.groupby(by).agg(**aggregations)
-        grouped['correct'] = grouped['n_assign'] - grouped['errors']
+        grouped['correct'] = grouped['reliable'] - grouped['errors']
         return grouped.add_suffix(f'_{tool}')
 
     summary_1 = summarise(results_1, name_1, ['key', 'condition']).reset_index(
@@ -82,7 +82,7 @@ def compare_results(
             compared[f'reliable_{tool}'] / compared['N']
         )
         compared[f'err_rate_{tool}'] = (
-            compared[f'errors_{tool}'] / compared[f'n_assign_{tool}']
+            compared[f'errors_{tool}'] / compared[f'reliable_{tool}']
         )
     compared['diff'] = (
         compared[f'correct_frac_{name_1}'] - compared[f'correct_frac_{name_2}']

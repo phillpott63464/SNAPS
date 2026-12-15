@@ -190,13 +190,13 @@ def parse_assignment_aa(path, reference):
                 continue
 
             if (
-                (
+                len(fields) >= 3
+                and fields[2] == '(H)'
+                and (
                     assigned_code != target_code
                     or assigned_name != target_name
                     or assigned_name != reference_name
                 )
-                and len(fields) >= 3
-                and fields[2] == '(H)'
             ):
                 errors += 1
 
