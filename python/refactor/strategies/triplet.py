@@ -97,7 +97,7 @@ class TripletStrategy(AssignmentStrategy):
         )
         log_prob_matrix = self.calc_log_prob_matrix(prob_matrix)
         base_log_prob_matrix = log_prob_matrix.copy()
-        assign_df, _ = self.assign_from_preds(
+        assign_df, initial_matching = self.assign_from_preds(
             obs=obs,
             preds=preds,
             log_prob_matrix=log_prob_matrix,
@@ -120,7 +120,7 @@ class TripletStrategy(AssignmentStrategy):
             if self.sequential_atoms_present(assign_df.columns)
             else None
         )
-        assign_df, _ = self.add_consistency_info(
+        assign_df, initial_allowed_links = self.add_consistency_info(
             assign_df=assign_df,
             obs=obs,
             preds=preds,
@@ -130,23 +130,9 @@ class TripletStrategy(AssignmentStrategy):
 
         triplet_prob_matrix = prob_matrix.copy()
         triplet_log_prob_matrix = log_prob_matrix.copy()
-        triplet_assign_df, triplet_matching = self.assign_from_preds(
-            obs,
-            preds,
-            triplet_log_prob_matrix,
-            base_log_prob_matrix=base_log_prob_matrix,
-            inc=included_pairs,
-        )
-        (
-            triplet_assign_df,
-            triplet_allowed_links_matrix,
-        ) = self.add_consistency_info(
-            assign_df=triplet_assign_df,
-            obs=obs,
-            preds=preds,
-            thresholds=thresholds,
-            mismatch_matrices=mismatch_matrices,
-        )
+        triplet_assign_df = assign_df.copy()
+        triplet_matching = initial_matching
+        triplet_allowed_links_matrix = initial_allowed_links
 
         triplet_prob_list = [triplet_prob_matrix]
         triplet_log_prob_list = [triplet_log_prob_matrix]
