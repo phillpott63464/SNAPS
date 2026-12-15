@@ -244,7 +244,21 @@ class TripletStrategy(AssignmentStrategy):
             tmp, allowed_links_matrix = self.check_matching_consistency(
                 assign_df, obs, preds, thresholds, mismatch_matrices
             )
-            assign_df = assign_df.merge(tmp, how='left')
+            keys = ['SS_name', 'Res_name']
+            common = assign_df.columns.intersection(tmp.columns)
+            if (
+                set(common) == set(keys)
+                and not tmp.duplicated(keys).any()
+                and assign_df[keys]
+                .reset_index(drop=True)
+                .equals(tmp[keys].reset_index(drop=True))
+            ):
+                metrics = tmp.drop(columns=keys).reset_index(drop=True)
+                assign_df = pd.concat(
+                    [assign_df.reset_index(drop=True), metrics], axis=1
+                )
+            else:
+                assign_df = assign_df.merge(tmp, how='left')
             self.config.logger.info('Finished checking assignment consistency')
         else:
             # You can't do a comparison without sequential atoms
@@ -311,86 +325,47 @@ class TripletStrategy(AssignmentStrategy):
         tmp['SS_name_m1'] = tmp['Res_name_m1'].map(matching['SS_name'])
         tmp['SS_name_p1'] = tmp['Res_name_p1'].map(matching['SS_name'])
 
-        # Filter out rows with NaN's in SS_name_m1/p1
-        tmp_m1 = tmp.loc[tmp['SS_name_m1'].notna(), ['SS_name_m1', 'SS_name']]
-        tmp_p1 = tmp.loc[tmp['SS_name_p1'].notna(), ['SS_name', 'SS_name_p1']]
+        valid_m1 = tmp['SS_name_m1'].notna().to_numpy()
+        valid_p1 = tmp['SS_name_p1'].notna().to_numpy()
 
-        # Get the mismatches
-        tmp['Max_mismatch_m1'] = pd.Series(
-            list(
-                df_lookup(
-                    mismatch_matrix, tmp_m1['SS_name_m1'], tmp_m1['SS_name']
-                )
-            ),
-            index=tmp_m1.index,
-        )
-        tmp['Max_mismatch_p1'] = pd.Series(
-            list(
-                df_lookup(
-                    mismatch_matrix, tmp_p1['SS_name'], tmp_p1['SS_name_p1']
-                )
-            ),
-            index=tmp_p1.index,
-        )
-        tmp['Max_mismatch'] = tmp[['Max_mismatch_m1', 'Max_mismatch_p1']].max(
-            axis=1
-        )
-
-        tmp['Num_good_links_m1'] = pd.Series(
-            list(
-                df_lookup(
-                    consistent_links_matrix,
-                    tmp_m1['SS_name_m1'],
-                    tmp_m1['SS_name'],
-                )
-            ),
-            index=tmp_m1.index,
-        )
-        tmp['Num_good_links_p1'] = pd.Series(
-            list(
-                df_lookup(
-                    consistent_links_matrix,
-                    tmp_p1['SS_name'],
-                    tmp_p1['SS_name_p1'],
-                )
-            ),
-            index=tmp_p1.index,
-        )
-        tmp['Num_good_links_m1'] = tmp['Num_good_links_m1'].fillna(0)
-        tmp['Num_good_links_p1'] = tmp['Num_good_links_p1'].fillna(0)
-        tmp['Num_good_links'] = (
-            tmp['Num_good_links_m1'] + tmp['Num_good_links_p1']
-        )
-
-        allowed_values = allowed_links_matrix.to_numpy()
-
-        def bad_link_mask(rows, row_labels, column_labels):
-            values = allowed_values[
-                allowed_links_matrix.index.get_indexer(row_labels),
-                allowed_links_matrix.columns.get_indexer(column_labels),
+        def lookup(matrix, rows, columns, valid):
+            values = matrix.to_numpy()[
+                matrix.index.get_indexer(rows[valid]),
+                matrix.columns.get_indexer(columns[valid]),
             ]
-            mask = np.zeros(len(tmp), dtype=bool)
-            mask[tmp.index.get_indexer(rows.index)] = pd.notna(values) & (
-                values == 0
-            )
-            return mask
+            if valid.all():
+                return values
+            result = np.full(len(tmp), np.nan)
+            result[valid] = values
+            return result
 
-        bad_link_m1 = bad_link_mask(
-            tmp_m1,
-            tmp_m1['SS_name_m1'],
-            tmp_m1['SS_name'],
+        current = tmp['SS_name'].to_numpy()
+        previous = tmp['SS_name_m1'].to_numpy()
+        following = tmp['SS_name_p1'].to_numpy()
+        mismatch_m1 = lookup(mismatch_matrix, previous, current, valid_m1)
+        mismatch_p1 = lookup(mismatch_matrix, current, following, valid_p1)
+        good_m1 = lookup(consistent_links_matrix, previous, current, valid_m1)
+        good_p1 = lookup(consistent_links_matrix, current, following, valid_p1)
+        good_m1 = np.where(pd.isna(good_m1), 0, good_m1)
+        good_p1 = np.where(pd.isna(good_p1), 0, good_p1)
+        allowed_m1 = lookup(allowed_links_matrix, previous, current, valid_m1)
+        allowed_p1 = lookup(allowed_links_matrix, current, following, valid_p1)
+        confidence = _classify_link_confidence(
+            good_m1, good_p1, allowed_m1 == 0, allowed_p1 == 0
         )
-        bad_link_p1 = bad_link_mask(
-            tmp_p1,
-            tmp_p1['SS_name'],
-            tmp_p1['SS_name_p1'],
-        )
-
-        tmp['Confidence'] = _classify_link_confidence(
-            tmp['Num_good_links_m1'].to_numpy(),
-            tmp['Num_good_links_p1'].to_numpy(),
-            bad_link_m1,
-            bad_link_p1,
+        tmp = pd.DataFrame(
+            {
+                'SS_name': tmp['SS_name'],
+                'Res_name': tmp['Res_name'],
+                'Max_mismatch_m1': mismatch_m1,
+                'Max_mismatch_p1': mismatch_p1,
+                'Max_mismatch': np.fmax(mismatch_m1, mismatch_p1),
+                'Num_good_links_m1': good_m1,
+                'Num_good_links_p1': good_p1,
+                'Num_good_links': good_m1 + good_p1,
+                'Confidence': confidence,
+            },
+            index=tmp.index,
         )
 
         # Summarise confidence of results
@@ -407,23 +382,7 @@ class TripletStrategy(AssignmentStrategy):
             'Calculated assignment confidence: ' + summary_str
         )
 
-        return (
-            tmp.loc[
-                :,
-                [
-                    'SS_name',
-                    'Res_name',
-                    'Max_mismatch_m1',
-                    'Max_mismatch_p1',
-                    'Max_mismatch',
-                    'Num_good_links_m1',
-                    'Num_good_links_p1',
-                    'Num_good_links',
-                    'Confidence',
-                ],
-            ],
-            allowed_links_matrix,
-        )
+        return (tmp, allowed_links_matrix)
 
     def calc_prob_matrix(self, obs, preds, sequence):
         prob_matrix = self._calc_prob_matrix(
