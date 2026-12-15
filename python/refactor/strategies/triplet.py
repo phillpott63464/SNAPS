@@ -31,6 +31,25 @@ def _normalise_triplet_probabilities(
     )
 
 
+def _classify_link_confidence(good_m1, good_p1, bad_m1, bad_p1):
+    """Classify the strength and consistency of both sequential links."""
+
+    def strength(good, bad):
+        return np.where(
+            bad, 3, np.where(good > 1, 2, np.where(good > 0, 1, 0))
+        )
+
+    confidence = np.array(
+        [
+            ['Undefined', 'Medium', 'High', 'Unreliable'],
+            ['Medium', 'High', 'High', 'Low'],
+            ['High', 'High', 'High', 'Medium'],
+            ['Unreliable', 'Low', 'Medium', 'Unreliable'],
+        ]
+    )
+    return confidence[strength(good_m1, bad_m1), strength(good_p1, bad_p1)]
+
+
 @StrategyRegistry.register('triplet')
 class TripletStrategy(AssignmentStrategy):
     """Iterative triplet-informed assignment using sequential links."""
@@ -335,15 +354,6 @@ class TripletStrategy(AssignmentStrategy):
             tmp['Num_good_links_m1'] + tmp['Num_good_links_p1']
         )
 
-        # Add an assignment confidence column
-        tmp['Conf_m1'] = 'N'
-        tmp.loc[tmp['Num_good_links_m1'] > 0, 'Conf_m1'] = 'W'
-        tmp.loc[tmp['Num_good_links_m1'] > 1, 'Conf_m1'] = 'S'
-
-        tmp['Conf_p1'] = 'N'
-        tmp.loc[tmp['Num_good_links_p1'] > 0, 'Conf_p1'] = 'W'
-        tmp.loc[tmp['Num_good_links_p1'] > 1, 'Conf_p1'] = 'S'
-
         allowed_values = allowed_links_matrix.to_numpy()
 
         def bad_link_mask(rows, row_labels, column_labels):
@@ -368,26 +378,12 @@ class TripletStrategy(AssignmentStrategy):
             tmp_p1['SS_name_p1'],
         )
 
-        tmp.loc[bad_link_m1, 'Conf_m1'] = 'X'
-        tmp.loc[bad_link_p1, 'Conf_p1'] = 'X'
-
-        tmp['Conf2'] = tmp['Conf_m1'] + tmp['Conf_p1']
-        # Reorder letters eg WS -> SW
-        tmp['Conf2'] = tmp['Conf2'].replace(
-            ['WS', 'NS', 'XS', 'NW', 'XW', 'XN'],
-            ['SW', 'SN', 'SX', 'WN', 'WX', 'NX'],
+        tmp['Confidence'] = _classify_link_confidence(
+            tmp['Num_good_links_m1'].to_numpy(),
+            tmp['Num_good_links_p1'].to_numpy(),
+            bad_link_m1,
+            bad_link_p1,
         )
-
-        tmp['Confidence'] = tmp['Conf2']
-        tmp['Confidence'] = tmp['Confidence'].replace(
-            ['SS', 'SW', 'SN', 'WW'], 'High'
-        )
-        tmp['Confidence'] = tmp['Confidence'].replace(['SX', 'WN'], 'Medium')
-        tmp['Confidence'] = tmp['Confidence'].replace('WX', 'Low')
-        tmp['Confidence'] = tmp['Confidence'].replace(
-            ['NX', 'XX'], 'Unreliable'
-        )
-        tmp['Confidence'] = tmp['Confidence'].replace('NN', 'Undefined')
 
         # Summarise confidence of results
         summary_str = ', '.join(
