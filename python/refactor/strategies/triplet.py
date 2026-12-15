@@ -543,17 +543,14 @@ class TripletStrategy(AssignmentStrategy):
                     # array, then build the DataFrame once.
                     delta_values = delta_atom.to_numpy()
                     prob_values = np.ones(delta_values.shape, dtype=float)
-                    res_types = preds['Res_type'].to_numpy()
-
-                    for res in atom_res_sd.index:
-                        mask = res_types == res
-                        if not mask.any():
-                            continue
-
-                        prob_values[:, mask] = norm.pdf(
-                            delta_values[:, mask],
-                            scale=atom_res_sd.loc[res, atom2],
-                        )
+                    res_indices = atom_res_sd.index.get_indexer(
+                        preds['Res_type']
+                    )
+                    known = res_indices >= 0
+                    scales = atom_res_sd[atom2].to_numpy()[res_indices[known]]
+                    prob_values[:, known] = norm.pdf(
+                        delta_values[:, known], scale=scales[None, :]
+                    )
 
                     prob_atom = pd.DataFrame(
                         prob_values,
