@@ -2,4 +2,5 @@
 
 from refactor.strategies.direct import DirectStrategy
 from refactor.strategies.iterative import IterativeStrategy
+from refactor.strategies.mars import MarsStrategy
 from refactor.strategies.triplet import TripletStrategy
