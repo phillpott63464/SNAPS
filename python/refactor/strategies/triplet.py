@@ -748,15 +748,22 @@ class TripletStrategy(AssignmentStrategy):
         Returns
         A DataFrame containing the log probabilities
         """
-        # Remove any zeroes, by setting them to the minimum value in the matrix
-        replacement_value = min(
-            prob_matrix[prob_matrix > 0].min().min(), 1e-200
-        )
-        prob_matrix[prob_matrix == 0] = replacement_value
-
-        log_prob_matrix = np.log10(prob_matrix)
-
-        return log_prob_matrix
+        values = prob_matrix.to_numpy()
+        zeroes = values == 0
+        if zeroes.any():
+            positive = values[values > 0]
+            replacement = min(
+                positive.min() if positive.size else np.nan, 1e-200
+            )
+            if values.dtype == np.dtype('float64') and all(
+                dtype == values.dtype for dtype in prob_matrix.dtypes
+            ):
+                filled = values.copy(order='K')
+                filled[zeroes] = replacement
+                prob_matrix.iloc[:, :] = filled
+            else:
+                prob_matrix[prob_matrix == 0] = replacement
+        return np.log10(prob_matrix)
 
     def calc_mismatch_matrix(self, obs, thresholds):
         """Calculate mismatch matrices for sequential carbon shifts.
