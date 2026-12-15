@@ -31,6 +31,36 @@ def _normalise_triplet_probabilities(
     )
 
 
+def _normalise_initial_probabilities(
+    prob_matrix: pd.DataFrame,
+) -> pd.DataFrame:
+    """Normalise while preserving pandas' floating-point summation order."""
+    # DataFrame.to_numpy(copy=True) can change the layout and rounding of sums.
+    values = np.array(
+        prob_matrix.to_numpy(), dtype=float, copy=True, order='K'
+    )
+    if (
+        not np.isfinite(values).all()
+        or (values.sum(axis=0) == 0).any()
+        or (values.sum(axis=1) == 0).any()
+    ):
+        # pandas also changes its reduction layout when masking missing values.
+        # Retain those exact semantics for matrices with undefined sums.
+        for _ in range(20):
+            prob_matrix = prob_matrix.div(
+                prob_matrix.sum(axis=0), axis='columns'
+            )
+            prob_matrix = prob_matrix.div(prob_matrix.sum(axis=1), axis='rows')
+        return prob_matrix
+    with np.errstate(divide='ignore', invalid='ignore'):
+        for _ in range(20):
+            values /= np.nansum(values, axis=0, keepdims=True)
+            values /= np.nansum(values, axis=1, keepdims=True)
+    return pd.DataFrame(
+        values, index=prob_matrix.index, columns=prob_matrix.columns
+    )
+
+
 def _classify_link_confidence(good_m1, good_p1, bad_m1, bad_p1):
     """Classify the strength and consistency of both sequential links."""
 
@@ -441,14 +471,7 @@ class TripletStrategy(AssignmentStrategy):
             prob_matrix *= generic_prob_matrix
             prob_matrix = prob_matrix.div(prob_matrix.sum(axis=1), axis='rows')
 
-        # Test of probability normalisation
-        for i in range(20):
-            prob_matrix = prob_matrix.div(
-                prob_matrix.sum(axis=0), axis='columns'
-            )
-            prob_matrix = prob_matrix.div(prob_matrix.sum(axis=1), axis='rows')
-
-        return prob_matrix
+        return _normalise_initial_probabilities(prob_matrix)
 
     def _calc_prob_matrix(
         self,
