@@ -308,24 +308,12 @@ class TripletStrategy(AssignmentStrategy):
         )
 
         # Add a SS_name_m1 and SS_name_p1 columns
-        tmp = tmp.merge(
-            matching[['SS_name']],
-            how='left',
-            left_on='Res_name_m1',
-            right_index=True,
-            suffixes=('', '_m1'),
-        )
-        tmp = tmp.merge(
-            matching[['SS_name']],
-            how='left',
-            left_on='Res_name_p1',
-            right_index=True,
-            suffixes=('', '_p1'),
-        )
+        tmp['SS_name_m1'] = tmp['Res_name_m1'].map(matching['SS_name'])
+        tmp['SS_name_p1'] = tmp['Res_name_p1'].map(matching['SS_name'])
 
         # Filter out rows with NaN's in SS_name_m1/p1
-        tmp_m1 = tmp.dropna(subset=['SS_name_m1'])
-        tmp_p1 = tmp.dropna(subset=['SS_name_p1'])
+        tmp_m1 = tmp.loc[tmp['SS_name_m1'].notna(), ['SS_name_m1', 'SS_name']]
+        tmp_p1 = tmp.loc[tmp['SS_name_p1'].notna(), ['SS_name', 'SS_name_p1']]
 
         # Get the mismatches
         tmp['Max_mismatch_m1'] = pd.Series(
