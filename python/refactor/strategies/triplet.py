@@ -499,25 +499,13 @@ class TripletStrategy(AssignmentStrategy):
         # Calculate the differences between every prediction and observation
         # for each atom type.
         for atom in atoms:
-            obs_atom = pd.DataFrame(
-                obs[atom]
-                .repeat(len(obs.index))
-                .values.reshape([len(obs.index), -1]),
-                index=obs.index,
-                columns=preds.index,
+            observed = obs[atom].to_numpy(dtype=float, na_value=np.nan)
+            predicted = preds[atom].to_numpy(dtype=float, na_value=np.nan)
+            differences = predicted[None, :] - observed[:, None]
+            differences[np.isnan(differences)] = 0.0
+            delta_atom = pd.DataFrame(
+                differences, index=obs.index, columns=preds.index
             )
-
-            preds_atom = pd.DataFrame(
-                preds[atom]
-                .repeat(len(preds.index))
-                .values.reshape([len(preds.index), -1])
-                .transpose(),
-                index=obs.index,
-                columns=preds.index,
-            )
-
-            delta_atom = preds_atom - obs_atom
-            delta_atom = delta_atom.fillna(0.0).astype(float)
 
             if delta_correlation:
                 delta_list.append(delta_atom.values)
