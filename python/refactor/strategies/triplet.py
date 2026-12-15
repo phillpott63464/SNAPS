@@ -54,7 +54,9 @@ def _classify_link_confidence(good_m1, good_p1, bad_m1, bad_p1):
 class TripletStrategy(AssignmentStrategy):
     """Iterative triplet-informed assignment using sequential links."""
 
-    def assign(self, data: ShiftData) -> AssignmentResult:
+    def assign(
+        self, data: ShiftData, included_pairs: Optional[pd.DataFrame] = None
+    ) -> AssignmentResult:
         self.validate_data(data.obs_shifts, data.pred_shifts, data.sequence)
         # Algorith from snaps.py
         obs, preds = self.preprocess_obs_preds(
@@ -70,6 +72,7 @@ class TripletStrategy(AssignmentStrategy):
             preds=preds,
             log_prob_matrix=log_prob_matrix,
             base_log_prob_matrix=base_log_prob_matrix,
+            inc=included_pairs,
         )
         thresholds = {
             'CA': self.config.seq_link_threshold_ca
@@ -102,6 +105,7 @@ class TripletStrategy(AssignmentStrategy):
             preds,
             triplet_log_prob_matrix,
             base_log_prob_matrix=base_log_prob_matrix,
+            inc=included_pairs,
         )
         (
             triplet_assign_df,
@@ -137,6 +141,7 @@ class TripletStrategy(AssignmentStrategy):
                 preds=preds,
                 log_prob_matrix=triplet_log_prob_matrix,
                 base_log_prob_matrix=base_log_prob_matrix,
+                inc=included_pairs,
             )
             (
                 triplet_assign_df,

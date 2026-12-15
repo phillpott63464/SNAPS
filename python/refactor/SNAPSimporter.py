@@ -299,7 +299,10 @@ class SNAPSImporter:
         obs_shifts = self.clean_obs(obs_shifts)
 
         if (
-            ('triplet' in self.config.strategy)
+            (
+                'triplet' in self.config.strategy
+                or 'mars' in self.config.strategy
+            )
             and not self.config.SS_num
             and not any(str(col).endswith('_m1') for col in obs_shifts.columns)
         ):
