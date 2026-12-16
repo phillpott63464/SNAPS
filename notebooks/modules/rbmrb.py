@@ -17,7 +17,7 @@ from Bio.SeqRecord import SeqRecord
 from datasets import load_dataset
 
 from modules.analysis import sequence_length
-from modules.bmrb import process_bmrb, with_psipred_dir
+from modules.bmrb import BMRBProcessingError, process_bmrb, with_psipred_dir
 
 
 @with_psipred_dir
@@ -26,7 +26,7 @@ def get_rbmrb(
     number: Optional[int] = None,
     split: str = 'train',
     psipred_dir: Optional[Path] = None,
-    print_discard_reasons: bool = False,  # Very noisy
+    print_discard_reasons: bool = False,
 ):
     if split not in ['train', 'validation', 'test']:
         raise ValueError("Split doesn't exist")
@@ -43,30 +43,41 @@ def get_rbmrb(
     if data_dir is None:
         raise ValueError('Requires data_dir')
 
-    total_num = 0
     discard_reasons = {}
+    discard_details = []
     bmrb_ids = []
     while len(bmrb_ids) < number and len(keys) > 0:
         key = keys.pop(0)
+        entry_dir = data_dir / key
+        discard_file = entry_dir / f'{key}_rbmrb_discard'
 
         try:
-            if not silent_process_bmrb(
-                bmrb_id=key, data_dir=data_dir / key, psipred_dir=psipred_dir
-            ):
-                continue
+            silent_process_bmrb(
+                bmrb_id=key, data_dir=entry_dir, psipred_dir=psipred_dir
+            )
         except RBMRBSequenceError as exc:
             analysis_result, discard_reason, discard_type = (
                 False,
                 f'Discarding {key}: {exc}',
                 'sequence mismatch',
             )
+        except BMRBProcessingError as exc:
+            message = f'Discarding {key} due to {exc.reason}'
+            if exc.detail:
+                message += f': {exc.detail}'
+            analysis_result, discard_reason, discard_type = (
+                False, message, exc.reason,
+            )
         else:
             analysis_result, discard_reason, discard_type = analyse_bmrb(
-                bmrb_id=key, data_dir=data_dir / key
+                bmrb_id=key, data_dir=entry_dir
             )
         if not analysis_result:
+            discard_file.write_text(
+                f'{discard_type}\n{discard_reason}\n', encoding='utf-8'
+            )
             if print_discard_reasons:
-                print(discard_reason)
+                discard_details.append(discard_reason)
             discard_reasons[discard_type] = (
                 discard_reasons[discard_type] + 1
                 if discard_type in discard_reasons
@@ -74,6 +85,7 @@ def get_rbmrb(
             )
             continue
 
+        discard_file.unlink(missing_ok=True)
         bmrb_ids.append(key)
 
     output_message = f'Collected {len(bmrb_ids)} BMRB IDs'
@@ -84,6 +96,9 @@ def get_rbmrb(
 
     if len(bmrb_ids) < number:
         output_message += f'\nWarning: Only {len(bmrb_ids)} BMRB IDs collected, fewer than requested {number}'
+
+    if discard_details:
+        output_message += '\n' + '\n'.join(discard_details)
 
     print(output_message)
     return bmrb_ids
@@ -104,11 +119,7 @@ def analyse_bmrb(
         'P'
     )   # Remove prolines from length (they don't have nitrogen shifts as they are imino acids)
     n_length -= 1   # Remove N-terminal residue from length (it doesn't have a nitrogen shift as it is an amino acid)
-    ca_length = length
-    cb_length = length
-    cb_length -= sequence.count(
-        'G'
-    )   # Remove glycines from length (they don't have CB shifts as they are achiral)
+    cb_length = length - sequence.count('G')  # Glycine has no Cβ atom.
     entry = pynmrstar.Entry.from_file(data_dir / f'{bmrb_id}.nef')
     count_n_residues = set()
     count_ca_residues = set()
@@ -152,10 +163,10 @@ def analyse_bmrb(
             '13CA',
         )
 
-    if len(count_cb_residues) < length * 0.9:
+    if len(count_cb_residues) < cb_length * 0.9:
         return (
             False,
-            f'Discarding {bmrb_id} due to insufficient 13CB chemical shifts ({len(count_cb_residues)}/{length})',
+            f'Discarding {bmrb_id} due to insufficient 13CB chemical shifts ({len(count_cb_residues)}/{cb_length})',
             '13CB',
         )
 
@@ -246,10 +257,11 @@ def silent_process_bmrb(
                     data_dir=data_dir,
                     psipred_dir=psipred_dir,
                     validate_structure=_validate_structure,
+                    raise_on_failure=True,
+                    quiet=True,
                 )
 
-    except RBMRBSequenceError:
+    except (RBMRBSequenceError, BMRBProcessingError):
         raise
-    except Exception as e:
-        print(f'Error processing {bmrb_id}: {e}')
-        return False
+    except Exception as exc:
+        raise BMRBProcessingError('BMRB processing error', str(exc)) from exc

@@ -240,7 +240,7 @@ def _trim_star_to_chain_a(star_file: Path) -> None:
 
 
 def _run_download_pipeline(
-    commands: list[list[str]], output_file: Path, cwd: Path
+    commands: list[list[str]], output_file: Path, cwd: Path, *, stderr: int | None = None
 ) -> None:
     if output_file.exists():
         return
@@ -255,6 +255,7 @@ def _run_download_pipeline(
                 command,
                 stdin=previous_stdout,
                 stdout=subprocess.PIPE,
+                stderr=stderr,
                 cwd=cwd,
             )
             if previous_stdout is not None:
@@ -388,6 +389,15 @@ def _write_shiftx2_nef(
     entry.write_to_file(output)
 
 
+class BMRBProcessingError(RuntimeError):
+    """A processing failure with a reason suitable for dataset summaries."""
+
+    def __init__(self, reason: str, detail: str = '') -> None:
+        self.reason = reason
+        self.detail = detail
+        super().__init__(detail or reason)
+
+
 @with_psipred_dir
 def process_bmrb(
     bmrb_id: int | str,
@@ -395,14 +405,19 @@ def process_bmrb(
     psipred_dir: Optional[Path] = None,
     *,
     validate_structure: Callable[[dict[str, Path]], None] | None = None,
+    raise_on_failure: bool = False,
+    quiet: bool = False,
 ) -> dict | None:
     """Prepare BMRB inputs, optionally validating the trimmed PDB before prediction."""
 
-    def _failed(files):
-        with open(files['break_file'], 'w') as f:
-            f.write('Gibberish')
+    def _failed(reason: str, detail: str = '', *, mark: bool = True) -> None:
+        if mark:
+            files['break_file'].write_text(f'{reason}\n{detail}', encoding='utf-8')
+        if raise_on_failure:
+            raise BMRBProcessingError(reason, detail)
 
     data_dir.mkdir(parents=True, exist_ok=True)
+    command_stderr = subprocess.DEVNULL if quiet else None
     files = {
         'star_file': data_dir / f'{bmrb_id}.str',
         'nef_file': data_dir / f'{bmrb_id}.nef',
@@ -415,6 +430,13 @@ def process_bmrb(
         'break_file': data_dir / f'{bmrb_id}_break',
     }
     if files['break_file'].exists():
+        if raise_on_failure:
+            reason, _, detail = files['break_file'].read_text(
+                encoding='utf-8', errors='replace'
+            ).partition('\n')
+            if not reason.strip() or reason.strip() == 'Gibberish':
+                reason = 'existing BMRB break marker'
+            return _failed(reason, detail, mark=False)
         return None
     if files['nef_file'].exists() == False:
         try:
@@ -431,20 +453,20 @@ def process_bmrb(
                 ],
                 files['nef_file'],
                 data_dir,
+                stderr=command_stderr,
             )
             keep_nef_chain_a(files['nef_file'])
-        except:
+        except Exception as exc:
             if files['nef_file'].exists():
                 os.remove(files['nef_file'])
-            return _failed(files)
+            return _failed('NEF preparation failed', str(exc))
         if files['nef_file'].exists() == False:
-            return _failed(files)
+            return _failed('NEF preparation failed', 'No NEF file was generated')
 
     if files['pdb_file'].exists() == False:
         download_first_pdb_for_bmrb(bmrb_id, data_dir, files['pdb_file'])
         if files['pdb_file'].exists() == False:
-            return _failed(files)
-            # No pdb file on server, skip
+            return _failed('no linked PDB')
 
     with TemporaryDirectory(dir=data_dir.resolve()) as tmp_dir:
         if (
@@ -473,6 +495,7 @@ def process_bmrb(
                 ],
                 Path(tmp_dir) / 'abba',  # Discard pipe output
                 data_dir,
+                stderr=command_stderr,
             )
 
             # Replace mars.inp defaults
@@ -529,6 +552,7 @@ def process_bmrb(
                         command,
                         cwd=data_dir,
                         stdout=subprocess.DEVNULL,
+                        stderr=command_stderr,
                         check=True,
                     )
             except (OSError, ValueError, subprocess.CalledProcessError) as exc:
@@ -536,7 +560,7 @@ def process_bmrb(
                     f'BMRB {bmrb_id}: structure preparation failed: {exc}',
                     file=sys.stderr,
                 )
-                return _failed(files)
+                return _failed('PDB preparation failed', str(exc))
 
         if validate_structure is not None:
             validate_structure(files)
@@ -557,6 +581,7 @@ def process_bmrb(
                         ],
                         cwd=data_dir,
                         stdout=output,
+                        stderr=command_stderr,
                         check=True,
                         env={**os.environ, 'SHIFTX2_ALLOW_SHIFTX_PLUS': '1'},
                     )
@@ -569,7 +594,7 @@ def process_bmrb(
                     f'BMRB {bmrb_id}: local SHIFTX2 failed: {exc}',
                     file=sys.stderr,
                 )
-                return None
+                return _failed('local SHIFTX2 failed', str(exc), mark=False)
 
         if files['psipred_file'].exists() == False:
             shutil.copy(files['fasta_file'], f'{psipred_dir}/{bmrb_id}.fasta')
