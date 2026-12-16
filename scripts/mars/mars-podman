@@ -1,0 +1,126 @@
+#!/bin/bash
+# MARS 1.2 / MARSgui 1.0 (MPI Göttingen) in Docker, built on the nmrpipe-ready image
+# and launched the same way as ~/programs/nmrpipe/nmrpipe_launcher.old.sh.
+#
+#   ./mars-podman.sh build             build the mars image (tarballs from ~/Downloads, else the MPI site)
+#   ./mars-podman.sh run [mars.inp]    run MARS in the current directory
+#   ./mars-podman.sh test              run the bundled ubiquitin example in ./mars-test and check the result
+#   ./mars-podman.sh example [dir]     copy the bundled examples to ./dir (default ./mars-examples)
+#   ./mars-podman.sh gui               start MARSgui via XQuartz + socat (macOS) or the local X server (Linux)
+#   ./mars-podman.sh shell             interactive shell (tcsh, with NMRPipe and MARS on the path)
+#
+# Your home directory (and /Volumes on macOS) is mounted at the same path inside the
+# container and the current directory is kept, so paths in mars.inp work unchanged.
+#
+# Environment overrides:
+#   MARS_IMAGE      tag for the MARS image          (default mars:1.2)
+#   MARS_BASE        image to build on               (default nmrpipe-ready; if missing it is built from
+#                                                     MARS_NMRPIPE_DIR, and failing that ubuntu:20.04 is used)
+#   MARS_NMRPIPE_DIR NMRPipe Dockerfile directory    (default ~/programs/nmrpipe)
+#   MARS_DOWNLOADS   where to look for the tarballs  (default ~/Downloads)
+
+set -euo pipefail
+
+IMAGE=${MARS_IMAGE:-mars:1.2}
+BASE=${MARS_BASE:-nmrpipe-ready}
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DOWNLOADS=${MARS_DOWNLOADS:-$HOME/Downloads}
+NMRPIPE_DIR=${MARS_NMRPIPE_DIR:-$HOME/programs/nmrpipe}
+PLATFORM=linux/amd64
+MPI_URL=https://www3.mpibpc.mpg.de/groups/zweckstetter/_software_files/_mars
+TARBALLS=(mars-1.2_linux.tar.gz marsgui-1.0.tar.gz)
+
+command -v podman >/dev/null || { echo "podman not found" >&2; exit 1; }
+
+build() {
+    for t in "${TARBALLS[@]}"; do
+        if [[ -f "$HERE/$t" ]]; then
+            continue
+        elif [[ -f "$DOWNLOADS/$t" ]]; then
+            echo "using $DOWNLOADS/$t"; cp "$DOWNLOADS/$t" "$HERE/$t"
+        else
+            echo "downloading $t from the MPI site"; curl -fL "$MPI_URL/$t" -o "$HERE/$t"
+        fi
+    done
+    local base=$BASE
+    if ! podman image inspect "$base" >/dev/null 2>&1; then
+        if [[ -f "$NMRPIPE_DIR/Dockerfile" ]]; then
+            echo "base image '$base' not found: building it from $NMRPIPE_DIR (as build_podman.sh does)"
+            if ! podman build --platform "$PLATFORM" -t "$base" "$NMRPIPE_DIR"; then
+                echo "building '$base' failed; using ubuntu:20.04 instead" >&2
+                base=ubuntu:20.04
+            fi
+        else
+            echo "base image '$base' not found and no Dockerfile in $NMRPIPE_DIR; using ubuntu:20.04 instead"
+            base=ubuntu:20.04
+        fi
+    fi
+    podman build --platform "$PLATFORM" --build-arg BASE_IMAGE="$base" -t "$IMAGE" "$HERE"
+}
+
+ensure_image() { podman image inspect "$IMAGE" >/dev/null 2>&1 || build; }
+
+# Same mounts as the nmrpipe launcher: home at the same path, /Volumes, current dir, your uid/gid
+run_args=(--platform "$PLATFORM" --rm --userns=keep-id -u "$(id -u):$(id -g)" -e HOME="$HOME"
+          -v "$HOME":"$HOME" -w "$PWD")
+[[ -d /Volumes ]] && run_args+=(-v /Volumes:/Volumes)
+[[ "$PWD" == "$HOME"* || "$PWD" == /Volumes* ]] || run_args+=(-v "$PWD":"$PWD")
+
+start_x() {
+    if [[ "$(uname)" == Darwin ]]; then
+        command -v socat >/dev/null || { echo "socat needed: brew install socat" >&2; exit 1; }
+        open -a XQuartz; sleep 2
+        defaults write org.xquartz.X11 nolisten_tcp -bool false
+        xhost +localhost >/dev/null 2>&1 || true
+        if lsof -ti:6000 >/dev/null 2>&1; then kill $(lsof -ti:6000) 2>/dev/null || true; sleep 1; fi
+        socat TCP-LISTEN:6000,reuseaddr,fork UNIX-CLIENT:\"$DISPLAY\" >/dev/null 2>&1 &
+        SOCAT_PID=$!
+        trap 'kill $SOCAT_PID 2>/dev/null || true' EXIT INT TERM
+        run_args+=(-e DISPLAY=host.podman.internal:0 -v /tmp/.X11-unix:/tmp/.X11-unix)
+    else
+        command -v xhost >/dev/null && xhost +local: >/dev/null
+        run_args+=(-e DISPLAY="${DISPLAY:-:0}" -v /tmp/.X11-unix:/tmp/.X11-unix)
+    fi
+}
+
+cmd=${1:-help}; shift || true
+case "$cmd" in
+    build)
+        build ;;
+
+    run)
+        ensure_image
+        podman run "${run_args[@]}" "$IMAGE" runmars "${1:-mars.inp}" ;;
+
+    example)
+        ensure_image
+        dest=${1:-mars-examples}; mkdir -p "$dest"
+        podman run "${run_args[@]}" "$IMAGE" cp -r /opt/mars/examples/. "$PWD/$dest/"
+        echo "examples copied to ./$dest" ;;
+
+    test)
+        ensure_image
+        dir="$PWD/mars-test"; rm -rf "$dir"; mkdir -p "$dir"
+        podman run "${run_args[@]}" -w "$dir" "$IMAGE" sh -c \
+            'cp -r /opt/mars/examples/trial-1/. . && mkdir ref && mv assignment_*.out connectivity*.out ref/ && runmars mars.inp > run.log 2>&1'
+        if [[ -s "$dir/assignment_AA.out" ]] && diff -q "$dir/ref/assignment_AA.out" "$dir/assignment_AA.out" >/dev/null; then
+            echo "PASS: ubiquitin assignment matches the shipped result (in $dir)"
+        elif [[ -s "$dir/assignment_AA.out" ]]; then
+            echo "RAN, but the assignment differs from the shipped result:"
+            echo "  diff $dir/ref/assignment_AA.out $dir/assignment_AA.out"
+        else
+            echo "FAIL: no assignment produced - see $dir/run.log"; exit 1
+        fi ;;
+
+    gui)
+        ensure_image; start_x
+        echo "In MARSgui set the runmars executable to /opt/mars/bin/runmars"
+        podman run "${run_args[@]}" "$IMAGE" /opt/marsgui/marsgui-1.0-linux ;;
+
+    shell)
+        ensure_image; start_x
+        podman run -it "${run_args[@]}" "$IMAGE" /bin/tcsh ;;
+
+    *)
+        sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
