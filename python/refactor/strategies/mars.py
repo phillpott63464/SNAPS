@@ -16,7 +16,8 @@ class MarsStrategy(TripletStrategy):
     Based on MARS (https://link.springer.com/article/10.1023/B:JNMR.0000042954.99056.ad) reliability checking and stages
     But using the triplet strategy
 
-    Keep only the assignments that are consistent across all assignments in each stage
+    Fix real assignments that are consistent across all solutions in each
+    stage. Their first discovery stage is recorded in result metadata.
 
     - Stage 1A: noise width 3σₖ; 40 assignment solutions.
     - Stage 1B: noise width 1σₖ; 60 solutions.
@@ -29,8 +30,8 @@ class MarsStrategy(TripletStrategy):
         orig_data = copy(data)
 
         incs = None
-        high_confidences = None
-        medium_confidences = None
+        discovery = []
+        pair_columns = ['SS_name', 'Res_name']
 
         sigmas = {
             'H': 0.82,
@@ -84,8 +85,18 @@ class MarsStrategy(TripletStrategy):
                         result = super().assign(
                             noisy_data, included_pairs=incs
                         )
-                assignments.append(result.assignments)
-                # List of pandas dataframes SS_name and Res_name
+                real_pairs = ~result.assign_df['Dummy_SS'].fillna(
+                    False
+                ).astype(bool) & ~result.assign_df['Dummy_res'].fillna(
+                    False
+                ).astype(
+                    bool
+                )
+                assignments.append(
+                    result.assign_df.loc[
+                        real_pairs, pair_columns
+                    ].drop_duplicates()
+                )
 
             # Keep only the assignments that are consistent across all assignments in this stage
             consistent_assignments = assignments[0]
@@ -97,28 +108,28 @@ class MarsStrategy(TripletStrategy):
                     how='inner',
                 )
 
-            incs = pd.DataFrame(
-                consistent_assignments[['SS_name', 'Res_name']].to_records(
-                    index=False
-                ),
-                columns=['SS_name', 'Res_name'],
+            consistent_assignments = consistent_assignments[pair_columns]
+            previous = (
+                pd.MultiIndex.from_frame(orig_inc[pair_columns])
+                if orig_inc is not None
+                else pd.MultiIndex.from_arrays([[], []], names=pair_columns)
             )
-
-            if high_confidences is None and noise_width == 3:
-                high_confidences = incs   # High confidences are the first stage's consistent assignments. The ones that don't change under 3 sigma noise at all with no prior information
-
-            if medium_confidences is None and noise_width == 1:
-                # Medium confidences appear in 90% of assignments at 1 sigma noise, but not in the high confidence set
-                counts = pd.concat(
-                    [
-                        assignment[['SS_name', 'Res_name']].drop_duplicates()
-                        for assignment in assignments
-                    ],
-                    ignore_index=True,
-                ).value_counts()
-                medium_confidences = counts[
-                    counts >= 0.9 * num_solutions
-                ].reset_index()[['SS_name', 'Res_name']]
+            newly_fixed = consistent_assignments.loc[
+                ~pd.MultiIndex.from_frame(consistent_assignments).isin(
+                    previous
+                )
+            ]
+            stage_name = ('1A', '1B', '2A', '2B')[current_stage]
+            discovery.extend(
+                {**pair, 'stage': stage_name}
+                for pair in newly_fixed.to_dict(orient='records')
+            )
+            incs = pd.concat(
+                [orig_inc, newly_fixed]
+                if orig_inc is not None
+                else [newly_fixed],
+                ignore_index=True,
+            ).drop_duplicates()
 
             if current_stage == 1 and len(incs) > len(orig_inc):
                 current_stage = 0
@@ -132,30 +143,22 @@ class MarsStrategy(TripletStrategy):
             if current_stage >= len(stages):
                 break
 
-        # Label only pairs present in the final assignment, giving High precedence.
+        # Only pairs fixed by a unanimous stage are considered reliable.
         final_result = super().assign(orig_data, included_pairs=incs)
-        pair_columns = ['SS_name', 'Res_name']
         final_pairs = pd.MultiIndex.from_frame(
             final_result.assign_df[pair_columns]
         )
-        high_pairs = pd.MultiIndex.from_frame(high_confidences[pair_columns])
-        medium_pairs = pd.MultiIndex.from_frame(
-            medium_confidences[pair_columns]
-        )
+        high_pairs = pd.MultiIndex.from_frame(incs[pair_columns])
         real_pairs = (
             ~final_result.assign_df['Dummy_SS'].fillna(False).astype(bool)
             & ~final_result.assign_df['Dummy_res'].fillna(False).astype(bool)
         ).to_numpy()
-        final_result.assign_df['Confidence'] = np.select(
-            [
-                real_pairs & final_pairs.isin(high_pairs),
-                real_pairs & final_pairs.isin(medium_pairs),
-            ],
-            ['High', 'Medium'],
-            default='Undefined',
+        final_result.assign_df['Confidence'] = np.where(
+            real_pairs & final_pairs.isin(high_pairs), 'High', 'Undefined'
         )
         final_result.confidence = final_result.assign_df[
             pair_columns + ['Confidence']
         ].copy()
+        final_result.metadata['mars_discovery_stages'] = discovery
 
         return final_result
