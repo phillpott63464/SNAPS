@@ -4,7 +4,6 @@ from copy import copy
 
 import numpy as np
 import pandas as pd
-from tqdm import tqdm
 
 from refactor.data_formats import AssignmentResult, ShiftData
 from refactor.strategies.registry import StrategyRegistry
@@ -60,7 +59,7 @@ class MarsStrategy(TripletStrategy):
 
             assignments = []
 
-            for _ in tqdm(range(num_solutions)):
+            for _ in range(num_solutions):
                 # Add noise to the predicted shifts
                 noisy_preds = orig_data.pred_shifts.copy()
                 for atom in sigmas:

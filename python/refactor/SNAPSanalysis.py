@@ -7,7 +7,6 @@ from typing import Optional, Union
 
 import numpy as np
 import pandas as pd
-from tqdm import tqdm
 
 from refactor.data_formats import AssignmentResult, ShiftData
 from refactor.SNAPSconfig import SNAPSConfig, build_config
@@ -205,7 +204,7 @@ class LeaveOneOutAnalyzer(AnalyzerType):
 
         rows = list(assignment.assignments.iterrows())
 
-        with tqdm(total=2 * len(rows), desc='Calculating Confidence') as pbar:
+        for _ in range(2 * len(rows)):
             for idx, row in rows:
                 res_name = row['Res_name']
                 old_ss = row['SS_name']
@@ -213,14 +212,12 @@ class LeaveOneOutAnalyzer(AnalyzerType):
                 if res_name.startswith(self.config.dummy_predicted_prefix):
                     Confidence['residues'][idx] = False
                     Confidence['spin_systems'][idx] = False
-                    pbar.update(2)
                     continue
 
                 if old_ss not in data.obs_shifts['SS_name'].values:
                     # Synthetic preprocessing row, such as a proline dummy.
                     Confidence['residues'][idx] = True
                     Confidence['spin_systems'][idx] = True
-                    pbar.update(2)
                     continue
 
                 # Residue Confidence: remove its observed spin system and reassign.
@@ -239,7 +236,6 @@ class LeaveOneOutAnalyzer(AnalyzerType):
                     res_name, 'SS_name'
                 ]
                 Confidence['residues'][idx] = new_ss.split('_')[0] == 'DSS'
-                pbar.update(1)
 
                 # Spin-system Confidence: blank the predicted residue and reassign.
                 # preds = self.blank_residue(data.pred_shifts, res_name)
@@ -263,7 +259,6 @@ class LeaveOneOutAnalyzer(AnalyzerType):
                 Confidence['spin_systems'][idx] = (
                     new_residue.split('_')[0] == 'DR'
                 )
-                pbar.update(1)
 
         # Replace initial_result.assign_df with a new DataFrame that includes the Confidence information as row Confidence
         # There is a Confidence row already, so remove it and replace it with the new one
