@@ -14,9 +14,15 @@ Usage:
 
 `snaps [filename].nef [filename].cs2 output.nef --sequence_file [filename].fasta --strategy iterative` - overrides specific values.
 
+### Pre-commit tests
+
+Enable the repository's pre-commit hook once with `git config core.hooksPath .githooks`. Before each commit, it runs `python -m pytest` in a temporary worktree containing the staged snapshot. Unstaged edits in the main working tree are left out of that test run.
+
 ### Notebooks
 
 Marimo notebooks in the notebooks folder for plot and data displays. Run with `uv run marimo run notebooks` from root, or edit with `uv run marimo edit notebooks`.
+
+Note: in order to run shiftx2 and mars, both of which are critical for setting up test data, you will need podman on path. Trying to think of ways around this. You will also need nef pipelines on path. 
 
 # Original Description:
 

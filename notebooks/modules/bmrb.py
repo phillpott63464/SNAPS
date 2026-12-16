@@ -784,16 +784,15 @@ def run_mars_set(
             }
             files = output['II'][bmrb_id].copy()
 
-            # Find out how to tell what is available on path because if mars-podman isn't this could maybe not go well
-            # Or include the dockerfiles in here?
-            # But then not sure if we have podman installed either
-            # Could also run a usual mars but not sure how to test native since I don't have native
             if (files['assignment_AA']).exists() == False:
+                wrapper = (
+                    Path(__file__).resolve().parents[2]
+                    / 'scripts/mars/mars-podman'
+                )
                 subprocess.run(
-                    ['mars-podman', 'run', f'{bmrb_id}.inp'],
+                    [str(wrapper), 'run', f'{bmrb_id}.inp'],
                     cwd=data_dir,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
+                    check=True,
                 )
 
             pbar.update(1)

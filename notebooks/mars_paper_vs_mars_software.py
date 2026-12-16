@@ -85,7 +85,8 @@ def _(comparison, mo, plots):
 
     Conclusions: Yeah it's changed a little
 
-    Requirements: mars-podman on path, more details on that later
+    Requirements: Podman; the repository's scripts/mars/mars-podman wrapper
+    builds the MARS image automatically if needed.
 
     {mo.as_html(plots['II'])}
 
