@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import os
 import re
 import shutil
@@ -15,6 +16,7 @@ import urllib.request
 
 # TODO: Have these return filepaths as like, dicts of paths and then have the processing take the dicts instead of rebuilding the paths constantly
 # TODO: Also clean this up the folders have thousands of files in them. Maybe {bmrb_id}/files and {bmrb_id}/mars/files (because mars has huge output quantities too)
+from collections.abc import Callable
 from functools import wraps
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -23,7 +25,8 @@ from urllib.parse import urljoin, urlparse
 from urllib.request import urlopen
 
 import requests
-from pynmrstar import Entry
+from Bio.Data.IUPACData import protein_letters_1to3
+from pynmrstar import Entry, Loop, Saveframe
 from refactor.SNAPSconfig import build_config
 from refactor.SNAPSpipeline import run_pipeline
 from tqdm import tqdm
@@ -329,21 +332,84 @@ def download_first_pdb_for_bmrb(
     return False
 
 
+def _write_shiftx2_nef(
+    prediction_file: Path, nef_file: Path, output: Path
+) -> None:
+    """Add the local SHIFTX2 predictions as a chain A chemical shift list."""
+    entry = Entry.from_file(nef_file)
+    category = 'nef_chemical_shift_list'
+    frame_name = f'{category}_shiftx2'
+    frame = Saveframe.from_scratch(frame_name, category)
+    frame.add_tag('sf_category', category)
+    frame.add_tag('sf_framecode', frame_name)
+    shifts = Loop.from_scratch('nef_chemical_shift')
+    shifts.add_tag(
+        [
+            'chain_code',
+            'sequence_code',
+            'residue_name',
+            'atom_name',
+            'value',
+            'value_uncertainty',
+            'element',
+            'isotope_number',
+        ]
+    )
+    with prediction_file.open(newline='') as predictions:
+        rows = csv.DictReader(predictions)
+        if not {'NUM', 'RES', 'ATOMNAME', 'SHIFT'}.issubset(
+            rows.fieldnames or ()
+        ):
+            raise ValueError('Unexpected local SHIFTX2 CSV header')
+        for row in rows:
+            if any(
+                not row[column]
+                for column in ('NUM', 'RES', 'ATOMNAME', 'SHIFT')
+            ):
+                raise ValueError(f'Incomplete SHIFTX2 CSV row {rows.line_num}')
+            residue = row['RES'].strip().upper()
+            residue = protein_letters_1to3.get(residue, residue).upper()
+            shifts.add_data(
+                [
+                    'A',
+                    row['NUM'].strip(),
+                    residue,
+                    row['ATOMNAME'].strip(),
+                    float(row['SHIFT']),
+                    '.',
+                    '.',
+                    '.',
+                ]
+            )
+    if not shifts.data:
+        raise ValueError('Local SHIFTX2 produced no chemical shifts')
+    frame.add_loop(shifts)
+    entry.add_saveframe(frame)
+    entry.write_to_file(output)
+
+
 @with_psipred_dir
 def process_bmrb(
-    bmrb_id: int, data_dir: Path, psipred_dir: Optional[Path] = None
-) -> dict:
+    bmrb_id: int | str,
+    data_dir: Path,
+    psipred_dir: Optional[Path] = None,
+    *,
+    validate_structure: Callable[[dict[str, Path]], None] | None = None,
+) -> dict | None:
+    """Prepare BMRB inputs, optionally validating the trimmed PDB before prediction."""
+
     def _failed(files):
         with open(files['break_file'], 'w') as f:
             f.write('Gibberish')
 
-    """Create the NEF, predicted-shift, PDB, and FASTA inputs for one BMRB entry."""
     data_dir.mkdir(parents=True, exist_ok=True)
     files = {
         'star_file': data_dir / f'{bmrb_id}.str',
         'nef_file': data_dir / f'{bmrb_id}.nef',
         'shiftx2_file': data_dir / f'{bmrb_id}-shiftx2.nef',
         'fasta_file': data_dir / f'{bmrb_id}.fasta',
+        'aligned_pdb_file': data_dir / f'{bmrb_id}_aligned.pdb',
+        'trimmed_pdb_file': data_dir / f'{bmrb_id}_aligned_trimmed.pdb',
         'pdb_file': data_dir / f'{bmrb_id}.pdb',
         'psipred_file': data_dir / f'{bmrb_id}_psipred.tab',
         'break_file': data_dir / f'{bmrb_id}_break',
@@ -380,35 +446,11 @@ def process_bmrb(
             return _failed(files)
             # No pdb file on server, skip
 
-    if files['shiftx2_file'].exists() == False:
-        try:
-            _run_download_pipeline(
-                [
-                    ['nef', 'header'],
-                    [
-                        'nef',
-                        'stream',
-                        str(files['nef_file']),
-                    ],
-                    [
-                        'nef',
-                        'shiftx2',
-                        'import',
-                        'shifts',
-                        str(data_dir / f'{bmrb_id}.pdb'),
-                    ],
-                ],
-                files['shiftx2_file'],
-                data_dir,
-            )
-        except:
-            if files['shiftx2_file'].exists():
-                os.remove(files['shiftx2_file'])
-
-            return _failed(files)
-
-    with TemporaryDirectory() as tmp_dir:
-        if (data_dir / f'{bmrb_id}.inp').exists() == False:
+    with TemporaryDirectory(dir=data_dir.resolve()) as tmp_dir:
+        if (
+            not (data_dir / f'{bmrb_id}.inp').exists()
+            or not files['fasta_file'].exists()
+        ):
             _run_download_pipeline(
                 [
                     ['nef', 'stream', f'{bmrb_id}.nef'],
@@ -458,6 +500,76 @@ def process_bmrb(
                     )
 
             input_file.write_text(input_text)
+
+        if not files['trimmed_pdb_file'].exists():
+            try:
+                for command in (
+                    [
+                        'nef',
+                        'rcsb',
+                        'align',
+                        '--in',
+                        str(files['nef_file'].resolve()),
+                        str(files['pdb_file'].resolve()),
+                        '--out',
+                        str(files['aligned_pdb_file'].resolve()),
+                    ],
+                    [
+                        'nef',
+                        'rcsb',
+                        'trim',
+                        '--in',
+                        str(files['nef_file'].resolve()),
+                        str(files['aligned_pdb_file'].resolve()),
+                        '--out',
+                        str(files['trimmed_pdb_file'].resolve()),
+                    ],
+                ):
+                    subprocess.run(
+                        command,
+                        cwd=data_dir,
+                        stdout=subprocess.DEVNULL,
+                        check=True,
+                    )
+            except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                print(
+                    f'BMRB {bmrb_id}: structure preparation failed: {exc}',
+                    file=sys.stderr,
+                )
+                return _failed(files)
+
+        if validate_structure is not None:
+            validate_structure(files)
+
+        if not files['shiftx2_file'].exists():
+            wrapper = (
+                Path(__file__).resolve().parents[2]
+                / 'scripts/shiftx2/shiftx2.sh'
+            )
+            prediction_file = Path(tmp_dir) / 'shiftx2.csv'
+            prediction_nef = Path(tmp_dir) / 'shiftx2.nef'
+            try:
+                with prediction_file.open('wb') as output:
+                    subprocess.run(
+                        [
+                            str(wrapper),
+                            str(files['trimmed_pdb_file'].resolve()),
+                        ],
+                        cwd=data_dir,
+                        stdout=output,
+                        check=True,
+                        env={**os.environ, 'SHIFTX2_ALLOW_SHIFTX_PLUS': '1'},
+                    )
+                _write_shiftx2_nef(
+                    prediction_file, files['nef_file'], prediction_nef
+                )
+                prediction_nef.replace(files['shiftx2_file'])
+            except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                print(
+                    f'BMRB {bmrb_id}: local SHIFTX2 failed: {exc}',
+                    file=sys.stderr,
+                )
+                return None
 
         if files['psipred_file'].exists() == False:
             shutil.copy(files['fasta_file'], f'{psipred_dir}/{bmrb_id}.fasta')

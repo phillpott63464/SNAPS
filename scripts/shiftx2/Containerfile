@@ -1,0 +1,21 @@
+FROM docker.io/library/ubuntu:20.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl python2 openjdk-11-jre-headless libc6-i386 lib32stdc++6 \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG SHIFTX2_URL=http://www.shiftx2.ca/download/shiftx2-v113-linux-20180808.tgz
+RUN attempts=0; until curl -fsSL -C - "$SHIFTX2_URL" -o /tmp/shiftx2.tgz; do \
+        attempts=$((attempts + 1)); [ "$attempts" -lt 10 ] || exit 1; \
+    done \
+    && echo '77b2e1aed166780cdbb2fe76162a2b067b3d7d9cc082294d9a9a3de7eab6058d  /tmp/shiftx2.tgz' | sha256sum -c - \
+    && mkdir -p /opt/shiftx2 \
+    && tar -xzf /tmp/shiftx2.tgz -C /opt/shiftx2 --strip-components=1 \
+    && rm /tmp/shiftx2.tgz
+
+RUN ln -s /usr/bin/python2 /usr/local/bin/python
+
+WORKDIR /work
+ENTRYPOINT ["python2", "/opt/shiftx2/shiftx2.py"]
+CMD ["--help"]
