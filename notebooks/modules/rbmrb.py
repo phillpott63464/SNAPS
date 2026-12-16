@@ -7,8 +7,13 @@ import os
 from pathlib import Path
 from typing import Optional
 
-import Bio
 import pynmrstar
+from Bio import Align, SeqIO
+from Bio.Data.PDBData import protein_letters_3to1_extended
+from Bio.PDB import PDBParser
+from Bio.PDB.PDBExceptions import PDBConstructionException
+from Bio.Seq import Seq
+from Bio.SeqRecord import SeqRecord
 from datasets import load_dataset
 
 from modules.analysis import sequence_length
@@ -21,6 +26,7 @@ def get_rbmrb(
     number: Optional[int] = None,
     split: str = 'train',
     psipred_dir: Optional[Path] = None,
+    print_discard_reasons: bool = False,  # Very noisy
 ):
     if split not in ['train', 'validation', 'test']:
         raise ValueError("Split doesn't exist")
@@ -37,34 +43,61 @@ def get_rbmrb(
     if data_dir is None:
         raise ValueError('Requires data_dir')
 
+    total_num = 0
+    discard_reasons = {}
     bmrb_ids = []
     while len(bmrb_ids) < number and len(keys) > 0:
         key = keys.pop(0)
 
-        if not silent_process_bmrb(
-            bmrb_id=key, data_dir=data_dir / key, psipred_dir=psipred_dir
-        ):
-            continue
-
-        if not analyse_bmrb(bmrb_id=key, data_dir=data_dir / key):
+        try:
+            if not silent_process_bmrb(
+                bmrb_id=key, data_dir=data_dir / key, psipred_dir=psipred_dir
+            ):
+                continue
+        except RBMRBSequenceError as exc:
+            analysis_result, discard_reason, discard_type = (
+                False,
+                f'Discarding {key}: {exc}',
+                'sequence mismatch',
+            )
+        else:
+            analysis_result, discard_reason, discard_type = analyse_bmrb(
+                bmrb_id=key, data_dir=data_dir / key
+            )
+        if not analysis_result:
+            if print_discard_reasons:
+                print(discard_reason)
+            discard_reasons[discard_type] = (
+                discard_reasons[discard_type] + 1
+                if discard_type in discard_reasons
+                else 1
+            )
             continue
 
         bmrb_ids.append(key)
 
+    output_message = f'Collected {len(bmrb_ids)} BMRB IDs'
+    if len(discard_reasons) > 0:
+        output_message += f' (discarded: {sum(discard_reasons.values())})'
+        for discard_type, count in discard_reasons.items():
+            output_message += f'\n  - {count} discarded due to {discard_type}'
+
+    if len(bmrb_ids) < number:
+        output_message += f'\nWarning: Only {len(bmrb_ids)} BMRB IDs collected, fewer than requested {number}'
+
+    print(output_message)
     return bmrb_ids
 
 
 def analyse_bmrb(
     bmrb_id: str,
     data_dir: Path,
-):
+) -> tuple[bool, Optional[str], Optional[str]]:
     # Analyse bmrb data and discard useless results
     # Checks:
     # 1) If there are significantly less 15N chemical shifts than expected, discard
 
-    sequence = next(
-        Bio.SeqIO.parse(data_dir / f'{bmrb_id}.fasta', 'fasta')
-    ).seq
+    sequence = next(SeqIO.parse(data_dir / f'{bmrb_id}.fasta', 'fasta')).seq
     length = sequence_length(data_dir / f'{bmrb_id}.fasta')
     n_length = length
     n_length -= sequence.count(
@@ -105,37 +138,99 @@ def analyse_bmrb(
             elif isotope == '13' and atom == 'CB':
                 count_cb_residues.add((chain, sequence_code))
 
-    # if len(count_n_residues) < n_length * 0.9:
-    #     print(f"Discarding {bmrb_id} due to insufficient 15N chemical shifts ({len(count_n_residues)}/{n_length})")
-    #     return False
-
-    # if len(count_ca_residues) < length * 0.9:
-    #     print(f"Discarding {bmrb_id} due to insufficient 13C chemical shifts ({len(count_ca_residues)}/{length})")
-    #     return False
-
-    # if len(count_cb_residues) < length * 0.9:
-    #     print(f"Discarding {bmrb_id} due to insufficient 13C chemical shifts ({len(count_cb_residues)}/{length})")
-    #     return False
-
-    if len(count_n_residues) < n_length * 0.1:
-        print(
-            f'Discarding {bmrb_id} due to insufficient 15N chemical shifts ({len(count_n_residues)}/{n_length})'
+    if len(count_n_residues) < n_length * 0.9:
+        return (
+            False,
+            f'Discarding {bmrb_id} due to insufficient 15N chemical shifts ({len(count_n_residues)}/{n_length})',
+            '15N',
         )
-        return False
 
-    if len(count_ca_residues) < ca_length * 0.1:
-        print(
-            f'Discarding {bmrb_id} due to insufficient 13C chemical shifts ({len(count_ca_residues)}/{ca_length})'
+    if len(count_ca_residues) < length * 0.9:
+        return (
+            False,
+            f'Discarding {bmrb_id} due to insufficient 13CA chemical shifts ({len(count_ca_residues)}/{length})',
+            '13CA',
         )
-        return False
 
-    if len(count_cb_residues) < cb_length * 0.1:
-        print(
-            f'Discarding {bmrb_id} due to insufficient 13C chemical shifts ({len(count_cb_residues)}/{cb_length})'
+    if len(count_cb_residues) < length * 0.9:
+        return (
+            False,
+            f'Discarding {bmrb_id} due to insufficient 13CB chemical shifts ({len(count_cb_residues)}/{length})',
+            '13CB',
         )
-        return False
 
-    return True
+    from modules.analysis import read_psipred
+
+    # Read psipred and discard anything > 10% random coil
+    psipred_file = data_dir / f'{bmrb_id}_psipred.tab'
+    if psipred_file.exists():
+        psipred_data = read_psipred(psipred_file)
+        num_random_coil = len(
+            [x for x in psipred_data if x['secondary_structure'] == 'C']
+        )
+
+        if num_random_coil / len(psipred_data) > 0.4:
+            return (
+                False,
+                f'Discarding {bmrb_id} due to excessive random coil ({num_random_coil}/{len(psipred_data)})',
+                'random_coil',
+            )
+
+    return (True, None, None)
+
+
+def _compare_pdb_sequence(
+    pdb_file: Path, nef_fasta: Path, pdb_fasta: Path
+) -> float:
+    """Write chain A's coordinate sequence and return its normalized edit distance."""
+    structure = PDBParser(QUIET=True).get_structure(pdb_file.stem, pdb_file)
+    model = next(structure.get_models(), None)
+    if model is None or 'A' not in model:
+        raise ValueError(f'Expected one nonempty PDB chain A in {pdb_file}')
+    pdb_sequence = ''.join(
+        protein_letters_3to1_extended.get(residue.resname, 'X')
+        for residue in model['A']
+        if residue.id[0] == ' '
+        or residue.resname in protein_letters_3to1_extended
+    )
+    if not pdb_sequence:
+        raise ValueError(f'Expected one nonempty PDB chain A in {pdb_file}')
+    record = SeqRecord(
+        Seq(pdb_sequence), id=f'{pdb_file.stem}:A', description=''
+    )
+    SeqIO.write(record, pdb_fasta, 'fasta')
+    nef_records = list(SeqIO.parse(nef_fasta, 'fasta'))
+    if len(nef_records) != 1 or not nef_records[0].seq:
+        raise ValueError(f'Expected one nonempty NEF sequence in {nef_fasta}')
+    nef_sequence = str(nef_records[0].seq).upper()
+    aligner = Align.PairwiseAligner()
+    aligner.mode = 'global'
+    aligner.match_score = 0
+    aligner.mismatch_score = -1
+    aligner.open_gap_score = -1
+    aligner.extend_gap_score = -1
+    return -aligner.score(pdb_sequence, nef_sequence) / max(
+        len(pdb_sequence), len(nef_sequence)
+    )
+
+
+class RBMRBSequenceError(ValueError):
+    """The trimmed structure failed the R-BMRB sequence check."""
+
+
+def _validate_structure(files: dict[str, Path]) -> None:
+    nef_fasta = files['fasta_file']
+    pdb_fasta = nef_fasta.with_name(f'{nef_fasta.stem}_pdb.fasta')
+    try:
+        difference = _compare_pdb_sequence(
+            files['trimmed_pdb_file'], nef_fasta, pdb_fasta
+        )
+    except (OSError, ValueError, PDBConstructionException) as exc:
+        raise RBMRBSequenceError(f'cannot compare sequences: {exc}') from exc
+    if difference > 0.10:
+        raise RBMRBSequenceError(
+            f'trimmed PDB and NEF sequences differ by {difference:.1%} (maximum 10%)'
+        )
 
 
 def silent_process_bmrb(
@@ -147,9 +242,14 @@ def silent_process_bmrb(
         with open(os.devnull, 'w') as f:
             with contextlib.redirect_stdout(f), contextlib.redirect_stderr(f):
                 return process_bmrb(
-                    bmrb_id=bmrb_id, data_dir=data_dir, psipred_dir=psipred_dir
+                    bmrb_id=bmrb_id,
+                    data_dir=data_dir,
+                    psipred_dir=psipred_dir,
+                    validate_structure=_validate_structure,
                 )
 
+    except RBMRBSequenceError:
+        raise
     except Exception as e:
         print(f'Error processing {bmrb_id}: {e}')
         return False
