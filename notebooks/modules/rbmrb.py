@@ -26,6 +26,7 @@ def get_rbmrb(
     number: Optional[int] = None,
     split: str = 'train',
     psipred_dir: Optional[Path] = None,
+    filter: bool = True,
     print_discard_reasons: bool = False,
 ):
     if split not in ['train', 'validation', 'test']:
@@ -45,11 +46,30 @@ def get_rbmrb(
 
     discard_reasons = {}
     discard_details = []
+
+    def record_discard(category: str, reason: str) -> None:
+        discard_reasons[category] = discard_reasons.get(category, 0) + 1
+        if print_discard_reasons:
+            discard_details.append(reason)
+
     bmrb_ids = []
     while len(bmrb_ids) < number and len(keys) > 0:
         key = keys.pop(0)
         entry_dir = data_dir / key
         discard_file = entry_dir / f'{key}_rbmrb_discard'
+
+        if discard_file.exists() and filter:
+            category, _, reason = (
+                discard_file.read_text(encoding='utf-8')
+                .strip()
+                .partition('\n')
+            )
+            record_discard(
+                category or 'existing R-BMRB discard marker',
+                reason
+                or f'Discarding {key} due to {category or "an existing discard marker"}',
+            )
+            continue
 
         try:
             silent_process_bmrb(
@@ -66,23 +86,20 @@ def get_rbmrb(
             if exc.detail:
                 message += f': {exc.detail}'
             analysis_result, discard_reason, discard_type = (
-                False, message, exc.reason,
+                False,
+                message,
+                exc.reason,
             )
         else:
             analysis_result, discard_reason, discard_type = analyse_bmrb(
                 bmrb_id=key, data_dir=entry_dir
             )
-        if not analysis_result:
+
+        if filter and not analysis_result:
             discard_file.write_text(
                 f'{discard_type}\n{discard_reason}\n', encoding='utf-8'
             )
-            if print_discard_reasons:
-                discard_details.append(discard_reason)
-            discard_reasons[discard_type] = (
-                discard_reasons[discard_type] + 1
-                if discard_type in discard_reasons
-                else 1
-            )
+            record_discard(discard_type, discard_reason)
             continue
 
         discard_file.unlink(missing_ok=True)
@@ -108,6 +125,7 @@ def analyse_bmrb(
     bmrb_id: str,
     data_dir: Path,
 ) -> tuple[bool, Optional[str], Optional[str]]:
+
     # Analyse bmrb data and discard useless results
     # Checks:
     # 1) If there are significantly less 15N chemical shifts than expected, discard
