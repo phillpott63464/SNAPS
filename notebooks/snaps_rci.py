@@ -1,7 +1,7 @@
 import marimo
 
-__generated_with = '0.25.2'
-app = marimo.App(width='medium')
+__generated_with = "0.25.2"
+app = marimo.App(width="medium")
 
 
 @app.cell
@@ -18,8 +18,9 @@ def _():
     from modules.analysis import analyse_rci
     from modules.bmrb import run_test_set
     from modules.rbmrb import get_rbmrb
+    from modules.test_sets import run_snaps_mars_strategy
 
-    return Path, analyse_rci, get_rbmrb, run_test_set
+    return Path, analyse_rci, get_rbmrb, run_snaps_mars_strategy
 
 
 @app.cell
@@ -60,8 +61,8 @@ def _(Path, get_rbmrb):
 
 
 @app.cell
-def _(BMRB_IDS, DATA_DIR, OUTPUT_DIR, run_test_set):
-    snaps_test_files = run_test_set(
+def _(BMRB_IDS, DATA_DIR, OUTPUT_DIR, run_snaps_mars_strategy):
+    snaps_test_files = run_snaps_mars_strategy(
         bmrb_ids=BMRB_IDS, DATA_DIR=DATA_DIR, OUTPUT_DIR=OUTPUT_DIR
     )
     return (snaps_test_files,)
@@ -74,31 +75,29 @@ def _(BMRB_NAMES, analyse_rci, snaps_test_files):
 
 
 @app.cell(hide_code=True)
-def _(mo, rci_analysis):
-    mo.md(
-        rf"""
-    # Test SNAPS against RCI 
+def _(mo):
+    mo.md(rf"""
+    # Test SNAPS against RCI
 
     Testing SNAPS against secondary structure using psipred
 
     Hypothesis: SNAPS should probably struggle with random coils more because random coils have very similar chemical shifts.
 
     Conclusion: Needs more data
-
-    ## Direct
-
-    {mo.as_html(rci_analysis['direct'])}
-
-    ## Iterative
-
-    {mo.as_html(rci_analysis['iterative'])}
-
-    ## Triplet
-
-    {mo.as_html(rci_analysis['triplet'])}
-    """
-    )
+    """)
+    return
 
 
-if __name__ == '__main__':
+@app.cell
+def _(mo, rci_analysis):
+    mo.vstack([mo.as_html(plot) for plot in rci_analysis.values()])
+    return
+
+
+@app.cell
+def _():
+    return
+
+
+if __name__ == "__main__":
     app.run()
