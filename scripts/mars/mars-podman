@@ -21,6 +21,14 @@
 
 set -euo pipefail
 
+if [[ ${SNAPS_LOCAL_TOOLS:-0} == 1 ]]; then
+    if [[ ${1:-} != run || $# -gt 2 ]]; then
+        echo 'The notebook image supports mars-podman run [mars.inp].' >&2
+        exit 2
+    fi
+    exec /opt/mars/bin/runmars "${2:-mars.inp}"
+fi
+
 IMAGE=${MARS_IMAGE:-mars:1.2}
 BASE=${MARS_BASE:-nmrpipe-ready}
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

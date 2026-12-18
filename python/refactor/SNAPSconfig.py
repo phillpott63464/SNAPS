@@ -292,7 +292,7 @@ class SNAPSConfig(BaseModel):
         'mars-confidence-triplet-non-diagonal',
     ] = Field(
         default='direct',
-        description='Assignment strategy: iterative, direct, triplet',
+        description='Assignment strategy',
     )
 
     @classmethod

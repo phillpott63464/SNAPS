@@ -113,7 +113,7 @@ def _(
     return default_results, default_test_files
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(
     BMRB_IDS,
     BMRB_NAMES,
@@ -150,16 +150,46 @@ def _(
                 seq_links=seq_links,
                 psipred_dir=psipred_dir,
             )
-            results = assignment_table(files, BMRB_NAMES, 'candidate')
-            comparison = compare_results(results, default_results)
-            return comparison['err_rate_candidate'].mean()
+
+            results_high = assignment_table(
+                files, BMRB_NAMES, 'candidate', good_confidences=['High']
+            )
+            results_medium = assignment_table(
+                files,
+                BMRB_NAMES,
+                'candidate',
+                good_confidences=['High', 'Medium'],
+            )
+
+            comparison_high = compare_results(results_high, default_results)
+            comparison_medium = compare_results(
+                results_medium, default_results
+            )
+
+            error_high = comparison_high['err_rate_candidate'].mean()
+            error_medium = comparison_medium['err_rate_candidate'].mean()
+            correct_high = comparison_high['correct_frac_candidate'].mean()
+            correct_medium = comparison_medium['correct_frac_candidate'].mean()
+
+            trial.set_user_attr('error_high', error_high)
+            trial.set_user_attr('error_medium', error_medium)
+            trial.set_user_attr('correct_high', correct_high)
+            trial.set_user_attr('correct_medium', correct_medium)
+
+            # Optuna minimizes: maximize correct, minimise error0
+            high_term = correct_high - 10 * error_high
+            medium_term = (correct_medium - correct_high) - 3 * error_medium
+            return -(high_term + medium_term * 0.1)
 
         def silent_objective(trial):
             with open(os.devnull, 'w') as f:
                 with contextlib.redirect_stdout(f), contextlib.redirect_stderr(
                     f
                 ):
-                    return objective(trial)
+                    try:
+                        return objective(trial)
+                    except:
+                        return 5
 
         study = optuna.create_study(
             direction='minimize',
@@ -179,6 +209,10 @@ def _(
                 fig = plot_optimization_history(study)
                 fig.show()
                 print(study.best_params, study.best_value)
+                best = study.best_trial
+                print(
+                    f'Best params: {best.params}, best value: {best.value}, error_high={best.user_attrs.get("error_high")}, error_medium={best.user_attrs.get("error_medium")}, correct_high={best.user_attrs.get("correct_high")}, correct_medium={best.user_attrs.get("correct_medium")}'
+                )
 
             study.optimize(
                 silent_objective,
@@ -196,6 +230,10 @@ def _(
 @app.cell
 def _(study):
     print(study.best_params, study.best_value)
+    best = study.best_trial
+    print(
+        f'Best params: {best.params}, best value: {best.value}, error_high={best.user_attrs.get("error_high")}, error_medium={best.user_attrs.get("error_medium")}, correct_high={best.user_attrs.get("correct_high")}, correct_medium={best.user_attrs.get("correct_medium")}'
+    )
 
 
 @app.cell
@@ -262,6 +300,11 @@ def _(
 
 
 @app.cell
+def _(plots):
+    list(plots.values())[0].savefig('test.svg')
+
+
+@app.cell
 def _(mo, plots):
     mo.vstack([mo.as_html(plot) for plot in plots.values()])
 
@@ -280,8 +323,8 @@ def _(plot_optimization_history, study):
 
 @app.cell
 def _(
-    BMRB_IDS,
-    BMRB_NAMES,
+    BMRB_IDS_TEST,
+    BMRB_NAMES_TEST,
     DATA_DIR,
     compare_results,
     default_results,
@@ -289,7 +332,7 @@ def _(
     plot_comparisons_big,
     results,
 ):
-    mars_results = get_mars_data(BMRB_IDS, BMRB_NAMES, DATA_DIR)
+    mars_results = get_mars_data(BMRB_IDS_TEST, BMRB_NAMES_TEST, DATA_DIR)
     mars_default_comparison = compare_results(default_results, mars_results)
 
     mars_new_comparison = compare_results(results, mars_results)
