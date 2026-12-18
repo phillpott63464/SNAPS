@@ -309,6 +309,11 @@ def _(mo, plots_medium):
 
 
 @app.cell
+def _(plots_medium):
+    list(plots_medium.values())[0].savefig('test_non_diagonal.svg')
+
+
+@app.cell
 def _(mo, plots_high):
     mo.vstack([mo.as_html(plot) for plot in plots_high.values()])
 
