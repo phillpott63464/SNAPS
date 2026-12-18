@@ -1,3 +1,5 @@
+FROM localhost/shiftx2:1.13 AS shiftx2
+FROM localhost/mars:1.2 AS mars
 FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim
 
 ENV UV_PROJECT_ENVIRONMENT=/opt/snaps-venv \
@@ -6,14 +8,29 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/snaps-venv \
     HOME=/tmp
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential ca-certificates gawk perl openjdk-17-jre-headless libc6-i386 lib32stdc++6 \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=shiftx2 /opt/shiftx2 /opt/shiftx2
+COPY --from=shiftx2 /usr/bin/python2.7 /usr/bin/python2.7
+COPY --from=shiftx2 /usr/lib/python2.7 /usr/lib/python2.7
+COPY --from=mars /opt/mars-1.2_linux /opt/mars-1.2_linux
+RUN ln -s /opt/mars-1.2_linux /opt/mars \
+    && mkdir -p /opt/shiftx2-python/bin \
+    && ln -s /usr/bin/python2.7 /opt/shiftx2-python/bin/python
+ENV MARSHOME=/opt/mars/bin \
+    LC_NUMERIC=C \
+    SNAPS_LOCAL_TOOLS=1 \
+    PATH=/opt/mars/bin:$PATH
 
 COPY pyproject.toml uv.lock .python-version README.md ./
 COPY python ./python
 RUN uv sync --frozen --group dev --python /usr/local/bin/python3.14 --no-python-downloads \
-    && uv venv --python /usr/local/bin/python3.14 --no-python-downloads /opt/nef \
+    && uv python install --install-dir /opt/uv-python 3.11 \
+    && UV_PYTHON_INSTALL_DIR=/opt/uv-python uv venv --python 3.11 --no-python-downloads /opt/nef \
     && uv pip install --python /opt/nef/bin/python nef-pipelines==0.1.129 \
+    && /opt/nef/bin/python -c 'import sys; assert sys.version_info[:2] == (3, 11)' \
     && /opt/snaps-venv/bin/python -c 'import sys, numpy, pyarrow; assert sys.version_info[:2] == (3, 14); assert int(numpy.__version__.split(".")[0]) >= 2; print("Python", sys.version, "NumPy", numpy.__version__, "PyArrow", pyarrow.__version__)'
 
 # The build runs as root and may create /tmp/.cache. Give the runtime user a

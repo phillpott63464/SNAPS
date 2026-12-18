@@ -25,8 +25,15 @@ image=${NOTEBOOK_IMAGE:-localhost/snaps-notebooks:latest}
 port=${NOTEBOOK_PORT:-2718}
 bind=${NOTEBOOK_BIND:-127.0.0.1}
 
-podman build -t "$image" -f "$repo/scripts/notebooks/Containerfile" "$repo"
-exec podman run --rm --userns=keep-id \
+if ! podman image exists localhost/shiftx2:1.13; then
+    podman build --platform linux/amd64 -t localhost/shiftx2:1.13 \
+        -f "$repo/scripts/shiftx2/Containerfile" "$repo/scripts/shiftx2"
+fi
+if ! podman image exists localhost/mars:1.2; then
+    MARS_IMAGE=localhost/mars:1.2 "$repo/scripts/mars/mars-podman" build
+fi
+podman build --platform linux/amd64 -t "$image" -f "$repo/scripts/notebooks/Containerfile" "$repo"
+exec podman run --platform linux/amd64 --rm --userns=keep-id \
     --user "$(id -u):$(id -g)" \
     -p "$bind:$port:2718" \
     -v "$data_dir/mars_test_set:/app/notebooks/mars_test_set:Z" \

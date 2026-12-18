@@ -9,11 +9,13 @@ fi
 
 input=$(realpath -e -- "$1")
 [[ -f $input && -r $input ]] || { echo "Cannot read PDB file: $1" >&2; exit 1; }
-command -v podman >/dev/null || { echo 'Podman is required.' >&2; exit 1; }
 script_dir=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
 image=localhost/shiftx2:1.13
 
-if ! podman image exists "$image"; then
+if [[ ${SNAPS_LOCAL_TOOLS:-0} != 1 ]]; then
+    command -v podman >/dev/null || { echo 'Podman is required.' >&2; exit 1; }
+fi
+if [[ ${SNAPS_LOCAL_TOOLS:-0} != 1 ]] && ! podman image exists "$image"; then
     podman build -t "$image" -f "$script_dir/Containerfile" "$script_dir" >&2
 fi
 
@@ -21,8 +23,13 @@ fi
 work_dir=$(mktemp -d)
 trap 'rm -rf -- "$work_dir"' EXIT
 cp -- "$input" "$work_dir/input.pdb"
-podman run --rm --userns=keep-id -v "$work_dir:/work:Z" "$image" \
-    -i /work/input.pdb -o /work/prediction.csv 2>&1 | tee "$work_dir/run.log" >&2
+if [[ ${SNAPS_LOCAL_TOOLS:-0} == 1 ]]; then
+    PATH="/opt/shiftx2-python/bin:$PATH" python /opt/shiftx2/shiftx2.py \
+        -i "$work_dir/input.pdb" -o "$work_dir/prediction.csv" 2>&1 | tee "$work_dir/run.log" >&2
+else
+    podman run --rm --userns=keep-id -v "$work_dir:/work:Z" "$image" \
+        -i /work/input.pdb -o /work/prediction.csv 2>&1 | tee "$work_dir/run.log" >&2
+fi
 
 # SHIFTX2 sometimes exits successfully even when prediction fails.
 if [[ ! -s $work_dir/prediction.csv ]] || grep -Eiq 'not generated' "$work_dir/run.log"; then
