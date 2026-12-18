@@ -12,6 +12,26 @@ from modules.bmrb import process_bmrb
 from modules.rbmrb import _compare_pdb_sequence, silent_process_bmrb
 
 
+def test_psipred_uses_installed_directory_without_downloading(tmp_path, monkeypatch):
+    from modules import bmrb
+
+    installed = tmp_path / 'installed'
+    override = tmp_path / 'override'
+    monkeypatch.setenv('SNAPS_PSIPRED_DIR', str(installed))
+
+    def unexpected_download(*args, **kwargs):
+        pytest.fail('installed PSIPRED should not be downloaded')
+
+    monkeypatch.setattr(bmrb, 'urlopen', unexpected_download)
+
+    @bmrb.with_psipred_dir
+    def selected(psipred_dir):
+        return psipred_dir
+
+    assert selected() == installed
+    assert selected(psipred_dir=override) == override
+
+
 def pdb_coordinates(sequence, chain='A'):
     return ''.join(
         f'ATOM  {index:5}  CA  {protein_letters_1to3[residue].upper()} '

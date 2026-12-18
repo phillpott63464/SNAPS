@@ -33,6 +33,17 @@ RUN uv sync --frozen --group dev --python /usr/local/bin/python3.14 --no-python-
     && /opt/nef/bin/python -c 'import sys; assert sys.version_info[:2] == (3, 11)' \
     && /opt/snaps-venv/bin/python -c 'import sys, numpy, pyarrow; assert sys.version_info[:2] == (3, 14); assert int(numpy.__version__.split(".")[0]) >= 2; print("Python", sys.version, "NumPy", numpy.__version__, "PyArrow", pyarrow.__version__)'
 
+# This pinned upstream snapshot has the same source and weights as the 4.02
+# archive formerly downloaded from UCL each time a notebook was run.
+RUN /usr/local/bin/python3.14 -c 'import urllib.request; urllib.request.urlretrieve("https://codeload.github.com/psipred/psipred/tar.gz/5a5a6157c9011d30f43d33ffa41018c94025805c", "/tmp/psipred.tar.gz")' \
+    && echo '4d0dc29e110736154c7a4db2fde8f576b7e00118f2a0ecc00d9a9450190a2d03  /tmp/psipred.tar.gz' | sha256sum -c - \
+    && mkdir -p /opt/psipred \
+    && tar -xzf /tmp/psipred.tar.gz --strip-components=1 -C /opt/psipred \
+    && make -C /opt/psipred/src \
+    && make -C /opt/psipred/src install \
+    && rm /tmp/psipred.tar.gz
+ENV SNAPS_PSIPRED_DIR=/opt/psipred
+
 # The build runs as root and may create /tmp/.cache. Give the runtime user a
 # separate writable home so libraries can create their own caches there.
 RUN mkdir -p /tmp/snaps-home && chmod 1777 /tmp/snaps-home

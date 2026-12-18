@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import os
 import re
 import shutil
-import ssl
 import subprocess
 import sys
 import tarfile
@@ -31,32 +31,42 @@ from refactor.SNAPSconfig import build_config
 from refactor.SNAPSpipeline import run_pipeline
 from tqdm import tqdm
 
+PSIPRED_COMMIT = '5a5a6157c9011d30f43d33ffa41018c94025805c'
+PSIPRED_SHA256 = '4d0dc29e110736154c7a4db2fde8f576b7e00118f2a0ecc00d9a9450190a2d03'
+
 
 def with_psipred_dir(func):
     @wraps(func)
     def wrapper(*args, **kwargs):
-        psipred_dir = kwargs.pop('psipred_dir', None)
+        psipred_dir = kwargs.pop('psipred_dir', None) or os.environ.get(
+            'SNAPS_PSIPRED_DIR'
+        )
         if psipred_dir is not None:
-            return func(*args, psipred_dir=psipred_dir, **kwargs)
+            return func(*args, psipred_dir=Path(psipred_dir), **kwargs)
 
         with TemporaryDirectory() as temp_dir:
             temp_dir = Path(temp_dir)
             archive = temp_dir / 'psipred.tar.gz'
 
-            context = ssl._create_unverified_context()
-
             with urlopen(
-                'https://bioinf.cs.ucl.ac.uk/downloads/psipred/psipred.4.02.tar.gz',
-                context=context,
+                f'https://codeload.github.com/psipred/psipred/tar.gz/{PSIPRED_COMMIT}',
+                timeout=30,
             ) as response:
                 archive.write_bytes(response.read())
 
+            if hashlib.sha256(archive.read_bytes()).hexdigest() != PSIPRED_SHA256:
+                raise ValueError('Downloaded PSIPRED archive failed its SHA-256 check')
             with tarfile.open(archive, 'r:gz') as tar:
                 tar.extractall(temp_dir, filter='data')
 
+            psipred_dir = temp_dir / f'psipred-{PSIPRED_COMMIT}'
+            subprocess.run(['make', '-C', str(psipred_dir / 'src')], check=True)
+            subprocess.run(
+                ['make', '-C', str(psipred_dir / 'src'), 'install'], check=True
+            )
             return func(
                 *args,
-                psipred_dir=temp_dir / 'psipred',
+                psipred_dir=psipred_dir,
                 **kwargs,
             )
 
