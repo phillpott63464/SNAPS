@@ -32,6 +32,28 @@ def test_psipred_uses_installed_directory_without_downloading(tmp_path, monkeypa
     assert selected(psipred_dir=override) == override
 
 
+def test_run_mars_set_invokes_wrapper_without_shebang(tmp_path, monkeypatch):
+    from modules import bmrb
+
+    notebook_dir = tmp_path / 'notebooks/modules'
+    notebook_dir.mkdir(parents=True)
+    wrapper_dir = tmp_path / 'scripts/mars'
+    wrapper_dir.mkdir(parents=True)
+    wrapper = wrapper_dir / 'mars-podman'
+    wrapper.write_text('printf "assignment for %s\\n" "$2" > assignment_AA.out\n')
+    data_dir = tmp_path / 'data'
+    entry_dir = data_dir / '5471'
+    entry_dir.mkdir(parents=True)
+    monkeypatch.setattr(bmrb, '__file__', str(notebook_dir / 'bmrb.py'))
+    monkeypatch.setattr(bmrb, 'process_bmrb', lambda *a, **kw: {})
+
+    result = bmrb.run_mars_set(['5471'], data_dir, psipred_dir=tmp_path)
+
+    assert result['II']['5471']['assignment_AA'].read_text() == (
+        'assignment for 5471.inp\n'
+    )
+
+
 def pdb_coordinates(sequence, chain='A'):
     return ''.join(
         f'ATOM  {index:5}  CA  {protein_letters_1to3[residue].upper()} '

@@ -870,7 +870,7 @@ def run_mars_set(
                     / 'scripts/mars/mars-podman'
                 )
                 subprocess.run(
-                    [str(wrapper), 'run', f'{bmrb_id}.inp'],
+                    ['bash', str(wrapper), 'run', f'{bmrb_id}.inp'],
                     cwd=data_dir,
                     check=True,
                 )
