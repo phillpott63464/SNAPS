@@ -1,7 +1,7 @@
 import marimo
 
-__generated_with = "0.25.2"
-app = marimo.App(width="medium")
+__generated_with = '0.25.2'
+app = marimo.App(width='medium')
 
 
 @app.cell
@@ -16,7 +16,6 @@ def _():
     from pathlib import Path
 
     from modules.analysis import analyse_rci
-    from modules.bmrb import run_test_set
     from modules.rbmrb import get_rbmrb
     from modules.test_sets import run_snaps_mars_strategy
 
@@ -76,7 +75,8 @@ def _(BMRB_NAMES, analyse_rci, snaps_test_files):
 
 @app.cell(hide_code=True)
 def _(mo):
-    mo.md(rf"""
+    mo.md(
+        r"""
     # Test SNAPS against RCI
 
     Testing SNAPS against secondary structure using psipred
@@ -84,14 +84,13 @@ def _(mo):
     Hypothesis: SNAPS should probably struggle with random coils more because random coils have very similar chemical shifts.
 
     Conclusion: Needs more data
-    """)
-    return
+    """
+    )
 
 
 @app.cell
 def _(mo, rci_analysis):
     mo.vstack([mo.as_html(plot) for plot in rci_analysis.values()])
-    return
 
 
 @app.cell
@@ -99,5 +98,5 @@ def _():
     return
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     app.run()

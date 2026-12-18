@@ -240,7 +240,11 @@ def _trim_star_to_chain_a(star_file: Path) -> None:
 
 
 def _run_download_pipeline(
-    commands: list[list[str]], output_file: Path, cwd: Path, *, stderr: int | None = None
+    commands: list[list[str]],
+    output_file: Path,
+    cwd: Path,
+    *,
+    stderr: int | None = None,
 ) -> None:
     if output_file.exists():
         return
@@ -412,7 +416,9 @@ def process_bmrb(
 
     def _failed(reason: str, detail: str = '', *, mark: bool = True) -> None:
         if mark:
-            files['break_file'].write_text(f'{reason}\n{detail}', encoding='utf-8')
+            files['break_file'].write_text(
+                f'{reason}\n{detail}', encoding='utf-8'
+            )
         if raise_on_failure:
             raise BMRBProcessingError(reason, detail)
 
@@ -431,9 +437,11 @@ def process_bmrb(
     }
     if files['break_file'].exists():
         if raise_on_failure:
-            reason, _, detail = files['break_file'].read_text(
-                encoding='utf-8', errors='replace'
-            ).partition('\n')
+            reason, _, detail = (
+                files['break_file']
+                .read_text(encoding='utf-8', errors='replace')
+                .partition('\n')
+            )
             if not reason.strip() or reason.strip() == 'Gibberish':
                 reason = 'existing BMRB break marker'
             return _failed(reason, detail, mark=False)
@@ -461,7 +469,9 @@ def process_bmrb(
                 os.remove(files['nef_file'])
             return _failed('NEF preparation failed', str(exc))
         if files['nef_file'].exists() == False:
-            return _failed('NEF preparation failed', 'No NEF file was generated')
+            return _failed(
+                'NEF preparation failed', 'No NEF file was generated'
+            )
 
     if files['pdb_file'].exists() == False:
         download_first_pdb_for_bmrb(bmrb_id, data_dir, files['pdb_file'])

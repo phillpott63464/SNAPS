@@ -59,12 +59,15 @@ def get_rbmrb(
         discard_file = entry_dir / f'{key}_rbmrb_discard'
 
         if discard_file.exists() and filter:
-            category, _, reason = discard_file.read_text(
-                encoding='utf-8'
-            ).strip().partition('\n')
+            category, _, reason = (
+                discard_file.read_text(encoding='utf-8')
+                .strip()
+                .partition('\n')
+            )
             record_discard(
                 category or 'existing R-BMRB discard marker',
-                reason or f'Discarding {key} due to {category or "an existing discard marker"}',
+                reason
+                or f'Discarding {key} due to {category or "an existing discard marker"}',
             )
             continue
 
@@ -83,7 +86,9 @@ def get_rbmrb(
             if exc.detail:
                 message += f': {exc.detail}'
             analysis_result, discard_reason, discard_type = (
-                False, message, exc.reason,
+                False,
+                message,
+                exc.reason,
             )
         else:
             analysis_result, discard_reason, discard_type = analyse_bmrb(

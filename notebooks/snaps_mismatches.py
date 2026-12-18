@@ -1,7 +1,7 @@
 import marimo
 
-__generated_with = "0.25.2"
-app = marimo.App(width="medium")
+__generated_with = '0.25.2'
+app = marimo.App(width='medium')
 
 
 @app.cell
@@ -86,7 +86,8 @@ def _(
 
 @app.cell(hide_code=True)
 def _(mo):
-    mo.md(rf"""
+    mo.md(
+        r"""
     ## Test Mismatches
 
     What residues go wrong, and where in the protein do they go wrong?
@@ -100,14 +101,13 @@ def _(mo):
     1) Seems to be mostly within 20% of the real residue
     2) Definetly have a diagonal in triplet
     3) Not really? Seems to be random.
-    """)
-    return
+    """
+    )
 
 
 @app.cell
 def _(mismatch_figs, mo):
     mo.vstack([plot for plot in mismatch_figs.values()])
-    return
 
 
 @app.cell
@@ -152,8 +152,7 @@ def _(BMRB_NAMES, mismatches, mo):
         return mo.vstack(condition_blocks)
 
     _()
-    return
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     app.run()
