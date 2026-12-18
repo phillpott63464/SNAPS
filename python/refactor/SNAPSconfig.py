@@ -282,7 +282,15 @@ class SNAPSConfig(BaseModel):
     )
 
     # Strategy
-    strategy: Literal['direct', 'iterative', 'triplet', 'mars'] = Field(
+    strategy: Literal[
+        'direct',
+        'iterative',
+        'triplet',
+        'mars',
+        'mars-confidence-triplet',
+        'mars-confidence-non-diagonal',
+        'mars-confidence-triplet-non-diagonal',
+    ] = Field(
         default='direct',
         description='Assignment strategy: iterative, direct, triplet',
     )
