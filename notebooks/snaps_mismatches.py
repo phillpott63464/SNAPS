@@ -1,7 +1,7 @@
 import marimo
 
-__generated_with = '0.25.2'
-app = marimo.App(width='medium')
+__generated_with = "0.25.2"
+app = marimo.App(width="medium")
 
 
 @app.cell
@@ -16,12 +16,18 @@ def _():
     from pathlib import Path
 
     from modules.analysis import analyse_mismatches
-    from modules.bmrb import run_test_set
     from modules.rbmrb import get_rbmrb
     from modules.results import all_mismatches
+    from modules.test_sets import run_snaps_mars_strategy
 
     # from modules.pdb import colour_mars_set
-    return Path, all_mismatches, analyse_mismatches, get_rbmrb, run_test_set
+    return (
+        Path,
+        all_mismatches,
+        analyse_mismatches,
+        get_rbmrb,
+        run_snaps_mars_strategy,
+    )
 
 
 @app.cell
@@ -41,7 +47,7 @@ def _(Path, get_rbmrb):
         4082,
         4136,
         5387,
-    ] + get_rbmrb(DATA_DIR, 200)
+    ] + get_rbmrb(DATA_DIR, 50)
     BMRB_NAMES = {
         5471: 'Malate synthase G',
         4354: 'Maltose binding protein',
@@ -68,9 +74,9 @@ def _(
     OUTPUT_DIR,
     all_mismatches,
     analyse_mismatches,
-    run_test_set,
+    run_snaps_mars_strategy,
 ):
-    snaps_test_files = run_test_set(
+    snaps_test_files = run_snaps_mars_strategy(
         bmrb_ids=BMRB_IDS, DATA_DIR=DATA_DIR, OUTPUT_DIR=OUTPUT_DIR
     )
     mismatches = all_mismatches(snaps_test_files, DATA_DIR, OUTPUT_DIR)
@@ -79,9 +85,8 @@ def _(
 
 
 @app.cell(hide_code=True)
-def _(mismatch_figs, mo):
-    mo.md(
-        rf"""
+def _(mo):
+    mo.md(rf"""
     ## Test Mismatches
 
     What residues go wrong, and where in the protein do they go wrong?
@@ -91,21 +96,18 @@ def _(mismatch_figs, mo):
     2) Mismatches will mostly be between residues of similar types
     3) More mismatches will occur around the start and ends of the protein
 
-    Conclusions: 
+    Conclusions:
     1) Seems to be mostly within 20% of the real residue
     2) Definetly have a diagonal in triplet
     3) Not really? Seems to be random.
+    """)
+    return
 
-    ### Direct Strategy
-    {mo.as_html(mismatch_figs['direct'])}
 
-    ### Iterative Strategy
-    {mo.as_html(mismatch_figs['iterative'])}
-
-    ### Triplet Strategy
-    {mo.as_html(mismatch_figs['triplet'])}
-    """
-    )
+@app.cell
+def _(mismatch_figs, mo):
+    mo.vstack([plot for plot in mismatch_figs.values()])
+    return
 
 
 @app.cell
@@ -150,7 +152,8 @@ def _(BMRB_NAMES, mismatches, mo):
         return mo.vstack(condition_blocks)
 
     _()
+    return
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     app.run()
