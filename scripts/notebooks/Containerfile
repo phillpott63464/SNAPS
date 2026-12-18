@@ -25,4 +25,4 @@ COPY notebooks ./notebooks
 COPY scripts ./scripts
 COPY config ./config
 EXPOSE 2718
-CMD ["marimo", "edit", "notebooks", "--host", "0.0.0.0", "--port", "2718", "--headless", "--token"]
+CMD ["marimo", "edit", "notebooks", "--host", "0.0.0.0", "--port", "2718", "--headless", "--no-token"]
