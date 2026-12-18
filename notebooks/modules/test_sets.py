@@ -268,7 +268,7 @@ def run_snaps_mars_strategy(
             'SS_num': True,
             'output_type': 'snaps',
             'strategy': 'mars',
-            'non_diagonal': True,
+            # 'non_diagonal': True,
             'seq_link_threshold_ca': 0.0180,
             'seq_link_threshold_cb': 0.0116,
             'seq_link_threshold_co': 0.0285,
