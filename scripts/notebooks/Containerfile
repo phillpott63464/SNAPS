@@ -11,9 +11,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends build-essential
 
 COPY pyproject.toml uv.lock .python-version README.md ./
 COPY python ./python
-RUN uv sync --frozen --group dev \
-    && uv venv /opt/nef \
-    && uv pip install --python /opt/nef/bin/python nef-pipelines==0.1.129
+RUN uv sync --frozen --group dev --python /usr/local/bin/python3.14 --no-python-downloads \
+    && uv venv --python /usr/local/bin/python3.14 --no-python-downloads /opt/nef \
+    && uv pip install --python /opt/nef/bin/python nef-pipelines==0.1.129 \
+    && /opt/snaps-venv/bin/python -c 'import sys, numpy, pyarrow; assert sys.version_info[:2] == (3, 14); assert int(numpy.__version__.split(".")[0]) >= 2; print("Python", sys.version, "NumPy", numpy.__version__, "PyArrow", pyarrow.__version__)'
 
 # The build runs as root and may create /tmp/.cache. Give the runtime user a
 # separate writable home so libraries can create their own caches there.
