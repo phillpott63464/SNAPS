@@ -25,6 +25,29 @@ class MarsStrategy(TripletStrategy):
     - Stage 2B: noise width 0.5σₖ; 60 solutions.
     """
 
+    require_triplet_confidence = False
+    require_non_diagonal_confidence = False
+
+    def _eligible_pairs(self, result, data):
+        """Return real pairs meeting this strategy's per-solution checks."""
+        frame = result.assign_df
+        real = ~frame['Dummy_SS'].fillna(False).astype(bool) & ~frame[
+            'Dummy_res'
+        ].fillna(False).astype(bool)
+        if self.require_triplet_confidence:
+            real &= frame['Confidence'].eq('High')
+        pairs = frame.loc[real, ['SS_name', 'Res_name']].drop_duplicates()
+        if self.require_non_diagonal_confidence:
+            # Local import avoids the analysis module's triplet import cycle.
+            from refactor.SNAPSanalysis import NonDiagonalAnalyze
+
+            confidence = NonDiagonalAnalyze(self.config).analyze(result, data)
+            high = confidence.loc[
+                confidence['Confidence'].eq('High'), ['SS_name', 'Res_name']
+            ].drop_duplicates()
+            pairs = pairs.merge(high, on=['SS_name', 'Res_name'], how='inner')
+        return pairs
+
     # @profile
     def assign(self, data: ShiftData) -> AssignmentResult:
         orig_data = copy(data)
@@ -85,18 +108,7 @@ class MarsStrategy(TripletStrategy):
                         result = super().assign(
                             noisy_data, included_pairs=incs
                         )
-                real_pairs = ~result.assign_df['Dummy_SS'].fillna(
-                    False
-                ).astype(bool) & ~result.assign_df['Dummy_res'].fillna(
-                    False
-                ).astype(
-                    bool
-                )
-                assignments.append(
-                    result.assign_df.loc[
-                        real_pairs, pair_columns
-                    ].drop_duplicates()
-                )
+                assignments.append(self._eligible_pairs(result, noisy_data))
 
             # Keep only the assignments that are consistent across all assignments in this stage
             consistent_assignments = assignments[0]
@@ -159,6 +171,23 @@ class MarsStrategy(TripletStrategy):
         final_result.confidence = final_result.assign_df[
             pair_columns + ['Confidence']
         ].copy()
+        final_result.metadata['strategy'] = self.name
         final_result.metadata['mars_discovery_stages'] = discovery
 
         return final_result
+
+
+@StrategyRegistry.register('mars-confidence-triplet')
+class MarsConfidenceTripletStrategy(MarsStrategy):
+    require_triplet_confidence = True
+
+
+@StrategyRegistry.register('mars-confidence-non-diagonal')
+class MarsConfidenceNonDiagonalStrategy(MarsStrategy):
+    require_non_diagonal_confidence = True
+
+
+@StrategyRegistry.register('mars-confidence-triplet-non-diagonal')
+class MarsConfidenceTripletNonDiagonalStrategy(MarsStrategy):
+    require_triplet_confidence = True
+    require_non_diagonal_confidence = True
