@@ -151,6 +151,53 @@ def test_rbmrb_counts_new_and_cached_bmrb_breaks(
     assert process_bmrb('123', missing_pdb, psipred_dir=tmp_path) is None
 
 
+def test_rbmrb_retries_cached_missing_psipred_without_retrying_mismatches(
+    tmp_path, monkeypatch
+):
+    for key in ('123', '456'):
+        (tmp_path / key).mkdir()
+    old_marker = tmp_path / '123/123_rbmrb_discard'
+    old_marker.write_text(
+        "BMRB processing error\nDiscarding 123: [Errno 2] No such file "
+        "or directory: '/tmp/psipred/runpsipred_single'\n"
+    )
+    mismatch = tmp_path / '456/456_rbmrb_discard'
+    mismatch.write_text('sequence mismatch\nDiscarding 456\n')
+    monkeypatch.setattr(
+        rbmrb, 'load_dataset', lambda *a, **kw: {'entry_ID': ['456_A', '123_A']}
+    )
+    calls = []
+    monkeypatch.setattr(
+        rbmrb, 'silent_process_bmrb', lambda **kw: calls.append(kw['bmrb_id'])
+    )
+    monkeypatch.setattr(rbmrb, 'analyse_bmrb', lambda **kw: (True, None, None))
+    assert rbmrb.get_rbmrb(
+        data_dir=tmp_path, number=1, psipred_dir=tmp_path
+    ) == ['123']
+    assert calls == ['123']
+    assert not old_marker.exists()
+    assert mismatch.exists()
+
+
+def test_rbmrb_does_not_cache_psipred_failures(tmp_path, monkeypatch):
+    from modules.bmrb import BMRBProcessingError
+
+    entry = tmp_path / '123'
+    entry.mkdir()
+    monkeypatch.setattr(
+        rbmrb, 'load_dataset', lambda *a, **kw: {'entry_ID': ['123_A']}
+    )
+
+    def fail(**kwargs):
+        raise BMRBProcessingError('PSIPRED failed', 'missing executable')
+
+    monkeypatch.setattr(rbmrb, 'silent_process_bmrb', fail)
+    assert rbmrb.get_rbmrb(
+        data_dir=tmp_path, number=1, psipred_dir=tmp_path
+    ) == []
+    assert not (entry / '123_rbmrb_discard').exists()
+
+
 def test_pdb_without_seqres_uses_coordinates(tmp_path):
     write_inputs(tmp_path, 'AC')
     (tmp_path / '123.pdb').write_text(

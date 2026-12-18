@@ -63,6 +63,45 @@ def with_psipred_dir(func):
     return wrapper
 
 
+def run_psipred_single(
+    fasta_file: Path, output_file: Path, psipred_dir: Path
+) -> None:
+    """Run PSIPRED's single-sequence steps without its tcsh wrapper."""
+    psipred_dir = Path(psipred_dir).resolve()
+    fasta_file = Path(fasta_file).resolve()
+    with TemporaryDirectory(prefix='snaps-psipred-') as temp_dir:
+        temp_dir = Path(temp_dir)
+        matrix = temp_dir / 'sequence.mtx'
+        first_pass = temp_dir / 'sequence.ss'
+        second_pass = temp_dir / 'sequence.ss2'
+        result = temp_dir / 'sequence.horiz'
+        bin_dir = psipred_dir / 'bin'
+        data_dir = psipred_dir / 'data'
+        steps = (
+            ([str(bin_dir / 'seq2mtx'), str(fasta_file)], matrix),
+            (
+                [str(bin_dir / 'psipred'), str(matrix)]
+                + [str(data_dir / name) for name in (
+                    'weights.dat', 'weights.dat2', 'weights.dat3'
+                )],
+                first_pass,
+            ),
+            (
+                [str(bin_dir / 'psipass2'), str(data_dir / 'weights_p2.dat'),
+                 '1', '1.0', '1.0', str(second_pass), str(first_pass)],
+                result,
+            ),
+        )
+        for command, destination in steps:
+            with destination.open('wb') as output:
+                subprocess.run(
+                    command, stdout=output, stderr=subprocess.PIPE, check=True
+                )
+        if not result.stat().st_size:
+            raise ValueError('PSIPRED produced an empty prediction')
+        shutil.copyfile(result, output_file)
+
+
 def download(url: str, destination: Path) -> None:
     """Download *url* unless the destination already exists."""
     if destination.exists():
@@ -607,19 +646,15 @@ def process_bmrb(
                 return _failed('local SHIFTX2 failed', str(exc), mark=False)
 
         if files['psipred_file'].exists() == False:
-            shutil.copy(files['fasta_file'], f'{psipred_dir}/{bmrb_id}.fasta')
-            script = psipred_dir / 'runpsipred_single'
-            result = subprocess.run(
-                [str(script), f'{bmrb_id}.fasta'],
-                cwd=psipred_dir,
-                text=True,
-                capture_output=True,
-            )
-
-            walk_tree(psipred_dir)
-            shutil.copy(
-                f'{psipred_dir}/{bmrb_id}.horiz', files['psipred_file']
-            )
+            try:
+                run_psipred_single(
+                    files['fasta_file'], files['psipred_file'], psipred_dir
+                )
+            except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                detail = str(exc)
+                if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
+                    detail += ': ' + exc.stderr.decode(errors='replace').strip()
+                return _failed('PSIPRED failed', detail, mark=False)
 
         return files
 
