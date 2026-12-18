@@ -1,0 +1,27 @@
+FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim
+
+ENV UV_PROJECT_ENVIRONMENT=/opt/snaps-venv \
+    UV_LINK_MODE=copy \
+    PATH=/opt/snaps-venv/bin:/opt/nef/bin:$PATH \
+    HOME=/tmp
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY pyproject.toml uv.lock .python-version README.md ./
+COPY python ./python
+RUN uv sync --frozen --group dev \
+    && uv venv /opt/nef \
+    && uv pip install --python /opt/nef/bin/python nef-pipelines==0.1.129
+
+# The build runs as root and may create /tmp/.cache. Give the runtime user a
+# separate writable home so libraries can create their own caches there.
+RUN mkdir -p /tmp/snaps-home && chmod 1777 /tmp/snaps-home
+ENV HOME=/tmp/snaps-home
+
+COPY notebooks ./notebooks
+COPY scripts ./scripts
+COPY config ./config
+EXPOSE 2718
+CMD ["marimo", "edit", "notebooks", "--host", "0.0.0.0", "--port", "2718", "--headless", "--token"]

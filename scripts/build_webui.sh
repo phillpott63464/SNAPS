@@ -4,5 +4,5 @@ mkdir ./python/public
 ./scripts/build_tornado_wasm.sh
 uv run python -m build --wheel
 cp ./dist/* ./python/public/
-uv run marimo export html-wasm python/webui.py -o ./web_ui/ --mode run
+uv run marimo export html-wasm python/webui.py -o ./web_ui/ --mode edit
 
