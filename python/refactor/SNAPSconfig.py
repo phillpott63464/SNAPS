@@ -255,6 +255,13 @@ class SNAPSConfig(BaseModel):
         default=False,
         description='Whether to perform leave-one-out analysis',
     )
+    leave_one_out_medium: Literal['res_unique', 'ss_unique', 'either'] = Field(
+        default='either',
+        description=(
+            'Which leave-one-out uniqueness result qualifies an assignment '
+            'as Medium: residue, spin system, or either'
+        ),
+    )
 
     non_diagonal: bool = Field(
         default=False,

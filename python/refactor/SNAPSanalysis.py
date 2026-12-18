@@ -171,6 +171,7 @@ class AnalysisPipeline:
 class LeaveOneOutAnalyzer(AnalyzerType):
     modifies_assignment = False
 
+    # @profile
     def analyze(
         self, assignment: AssignmentResult, data: ShiftData
     ) -> pd.DataFrame:
@@ -280,14 +281,23 @@ class LeaveOneOutAnalyzer(AnalyzerType):
                 'SS_name': assignment.assignments['SS_name'].values,
             }
         )
-        df['Confidence'] = [
-            'High'
-            if res_unique[r] and ss_unique[r]
-            else 'Medium'
-            if res_unique[r] or ss_unique[r]
-            else 'Undefined'
-            for r in df['Res_name']
-        ]
+
+        def confidence(res_name: str) -> str:
+            residue_is_unique = res_unique[res_name]
+            spin_system_is_unique = ss_unique[res_name]
+            if residue_is_unique and spin_system_is_unique:
+                return 'High'
+
+            medium_modes = {
+                'res_unique': residue_is_unique,
+                'ss_unique': spin_system_is_unique,
+                'either': residue_is_unique or spin_system_is_unique,
+            }
+            if medium_modes[self.config.leave_one_out_medium]:
+                return 'Medium'
+            return 'Undefined'
+
+        df['Confidence'] = df['Res_name'].map(confidence)
 
         return df
 
