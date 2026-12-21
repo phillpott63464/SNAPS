@@ -33,7 +33,7 @@ def _(Path, get_rbmrb):
     OUTPUT_DIR = (
         Path(__file__).resolve().parent
         / 'mars_test_result'
-        / 'mars_confidence'
+        / 'mars'
     )
     BMRB_IDS = [
         5471,
