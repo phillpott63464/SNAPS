@@ -12,7 +12,9 @@ from modules.bmrb import process_bmrb
 from modules.rbmrb import _compare_pdb_sequence, silent_process_bmrb
 
 
-def test_psipred_uses_installed_directory_without_downloading(tmp_path, monkeypatch):
+def test_psipred_uses_installed_directory_without_downloading(
+    tmp_path, monkeypatch
+):
     from modules import bmrb
 
     installed = tmp_path / 'installed'
@@ -40,7 +42,9 @@ def test_run_mars_set_invokes_wrapper_without_shebang(tmp_path, monkeypatch):
     wrapper_dir = tmp_path / 'scripts/mars'
     wrapper_dir.mkdir(parents=True)
     wrapper = wrapper_dir / 'mars-podman'
-    wrapper.write_text('printf "assignment for %s\\n" "$2" > assignment_AA.out\n')
+    wrapper.write_text(
+        'printf "assignment for %s\\n" "$2" > assignment_AA.out\n'
+    )
     data_dir = tmp_path / 'data'
     entry_dir = data_dir / '5471'
     entry_dir.mkdir(parents=True)
@@ -200,13 +204,15 @@ def test_rbmrb_retries_cached_missing_psipred_without_retrying_mismatches(
         (tmp_path / key).mkdir()
     old_marker = tmp_path / '123/123_rbmrb_discard'
     old_marker.write_text(
-        "BMRB processing error\nDiscarding 123: [Errno 2] No such file "
+        'BMRB processing error\nDiscarding 123: [Errno 2] No such file '
         "or directory: '/tmp/psipred/runpsipred_single'\n"
     )
     mismatch = tmp_path / '456/456_rbmrb_discard'
     mismatch.write_text('sequence mismatch\nDiscarding 456\n')
     monkeypatch.setattr(
-        rbmrb, 'load_dataset', lambda *a, **kw: {'entry_ID': ['456_A', '123_A']}
+        rbmrb,
+        'load_dataset',
+        lambda *a, **kw: {'entry_ID': ['456_A', '123_A']},
     )
     calls = []
     monkeypatch.setattr(
@@ -234,9 +240,10 @@ def test_rbmrb_does_not_cache_psipred_failures(tmp_path, monkeypatch):
         raise BMRBProcessingError('PSIPRED failed', 'missing executable')
 
     monkeypatch.setattr(rbmrb, 'silent_process_bmrb', fail)
-    assert rbmrb.get_rbmrb(
-        data_dir=tmp_path, number=1, psipred_dir=tmp_path
-    ) == []
+    assert (
+        rbmrb.get_rbmrb(data_dir=tmp_path, number=1, psipred_dir=tmp_path)
+        == []
+    )
     assert not (entry / '123_rbmrb_discard').exists()
 
 

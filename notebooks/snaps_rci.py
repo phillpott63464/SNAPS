@@ -17,15 +17,24 @@ def _():
 
     from modules.analysis import analyse_rci
     from modules.rbmrb import get_rbmrb
-    from modules.test_sets import run_snaps_mars_strategy
+    from modules.test_sets import run_snaps_mars_triplet_confidence_strategy
 
-    return Path, analyse_rci, get_rbmrb, run_snaps_mars_strategy
+    return (
+        Path,
+        analyse_rci,
+        get_rbmrb,
+        run_snaps_mars_triplet_confidence_strategy,
+    )
 
 
 @app.cell
 def _(Path, get_rbmrb):
     DATA_DIR = Path(__file__).resolve().parent / 'mars_test_set'
-    OUTPUT_DIR = Path(__file__).resolve().parent / 'mars_test_result'
+    OUTPUT_DIR = (
+        Path(__file__).resolve().parent
+        / 'mars_test_result'
+        / 'mars_confidence'
+    )
     BMRB_IDS = [
         5471,
         4354,
@@ -60,8 +69,10 @@ def _(Path, get_rbmrb):
 
 
 @app.cell
-def _(BMRB_IDS, DATA_DIR, OUTPUT_DIR, run_snaps_mars_strategy):
-    snaps_test_files = run_snaps_mars_strategy(
+def _(
+    BMRB_IDS, DATA_DIR, OUTPUT_DIR, run_snaps_mars_triplet_confidence_strategy
+):
+    snaps_test_files = run_snaps_mars_triplet_confidence_strategy(
         bmrb_ids=BMRB_IDS, DATA_DIR=DATA_DIR, OUTPUT_DIR=OUTPUT_DIR
     )
     return (snaps_test_files,)

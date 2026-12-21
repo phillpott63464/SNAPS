@@ -32,7 +32,9 @@ from refactor.SNAPSpipeline import run_pipeline
 from tqdm import tqdm
 
 PSIPRED_COMMIT = '5a5a6157c9011d30f43d33ffa41018c94025805c'
-PSIPRED_SHA256 = '4d0dc29e110736154c7a4db2fde8f576b7e00118f2a0ecc00d9a9450190a2d03'
+PSIPRED_SHA256 = (
+    '4d0dc29e110736154c7a4db2fde8f576b7e00118f2a0ecc00d9a9450190a2d03'
+)
 
 
 def with_psipred_dir(func):
@@ -54,13 +56,20 @@ def with_psipred_dir(func):
             ) as response:
                 archive.write_bytes(response.read())
 
-            if hashlib.sha256(archive.read_bytes()).hexdigest() != PSIPRED_SHA256:
-                raise ValueError('Downloaded PSIPRED archive failed its SHA-256 check')
+            if (
+                hashlib.sha256(archive.read_bytes()).hexdigest()
+                != PSIPRED_SHA256
+            ):
+                raise ValueError(
+                    'Downloaded PSIPRED archive failed its SHA-256 check'
+                )
             with tarfile.open(archive, 'r:gz') as tar:
                 tar.extractall(temp_dir, filter='data')
 
             psipred_dir = temp_dir / f'psipred-{PSIPRED_COMMIT}'
-            subprocess.run(['make', '-C', str(psipred_dir / 'src')], check=True)
+            subprocess.run(
+                ['make', '-C', str(psipred_dir / 'src')], check=True
+            )
             subprocess.run(
                 ['make', '-C', str(psipred_dir / 'src'), 'install'], check=True
             )
@@ -91,14 +100,22 @@ def run_psipred_single(
             ([str(bin_dir / 'seq2mtx'), str(fasta_file)], matrix),
             (
                 [str(bin_dir / 'psipred'), str(matrix)]
-                + [str(data_dir / name) for name in (
-                    'weights.dat', 'weights.dat2', 'weights.dat3'
-                )],
+                + [
+                    str(data_dir / name)
+                    for name in ('weights.dat', 'weights.dat2', 'weights.dat3')
+                ],
                 first_pass,
             ),
             (
-                [str(bin_dir / 'psipass2'), str(data_dir / 'weights_p2.dat'),
-                 '1', '1.0', '1.0', str(second_pass), str(first_pass)],
+                [
+                    str(bin_dir / 'psipass2'),
+                    str(data_dir / 'weights_p2.dat'),
+                    '1',
+                    '1.0',
+                    '1.0',
+                    str(second_pass),
+                    str(first_pass),
+                ],
                 result,
             ),
         )
@@ -662,8 +679,13 @@ def process_bmrb(
                 )
             except (OSError, ValueError, subprocess.CalledProcessError) as exc:
                 detail = str(exc)
-                if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
-                    detail += ': ' + exc.stderr.decode(errors='replace').strip()
+                if (
+                    isinstance(exc, subprocess.CalledProcessError)
+                    and exc.stderr
+                ):
+                    detail += (
+                        ': ' + exc.stderr.decode(errors='replace').strip()
+                    )
                 return _failed('PSIPRED failed', detail, mark=False)
 
         return files

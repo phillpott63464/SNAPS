@@ -18,7 +18,7 @@ def _():
     from modules.analysis import analyse_mismatches
     from modules.rbmrb import get_rbmrb
     from modules.results import all_mismatches
-    from modules.test_sets import run_snaps_mars_strategy
+    from modules.test_sets import run_snaps_mars_triplet_confidence_strategy
 
     # from modules.pdb import colour_mars_set
     return (
@@ -26,14 +26,18 @@ def _():
         all_mismatches,
         analyse_mismatches,
         get_rbmrb,
-        run_snaps_mars_strategy,
+        run_snaps_mars_triplet_confidence_strategy,
     )
 
 
 @app.cell
 def _(Path, get_rbmrb):
     DATA_DIR = Path(__file__).resolve().parent / 'mars_test_set'
-    OUTPUT_DIR = Path(__file__).resolve().parent / 'mars_test_result'
+    OUTPUT_DIR = (
+        Path(__file__).resolve().parent
+        / 'mars_test_result'
+        / 'mars_confidence'
+    )
     BMRB_IDS = [
         5471,
         4354,
@@ -74,9 +78,9 @@ def _(
     OUTPUT_DIR,
     all_mismatches,
     analyse_mismatches,
-    run_snaps_mars_strategy,
+    run_snaps_mars_triplet_confidence_strategy,
 ):
-    snaps_test_files = run_snaps_mars_strategy(
+    snaps_test_files = run_snaps_mars_triplet_confidence_strategy(
         bmrb_ids=BMRB_IDS, DATA_DIR=DATA_DIR, OUTPUT_DIR=OUTPUT_DIR
     )
     mismatches = all_mismatches(snaps_test_files, DATA_DIR, OUTPUT_DIR)
