@@ -20,7 +20,7 @@ def _():
     from modules.mars import get_mars_data
     from modules.rbmrb import get_rbmrb
     from modules.results import assignment_table
-    from modules.test_sets import run_snaps_mars_strategy
+    from modules.test_sets import run_snaps_mars_triplet_confidence_strategy
 
     return (
         Path,
@@ -30,7 +30,7 @@ def _():
         get_rbmrb,
         mo,
         plot_comparisons_big,
-        run_snaps_mars_strategy,
+        run_snaps_mars_triplet_confidence_strategy,
     )
 
 
@@ -87,11 +87,11 @@ def _(
     DATA_DIR,
     OUTPUT_DIR,
     assignment_table,
-    run_snaps_mars_strategy,
+    run_snaps_mars_triplet_confidence_strategy,
 ):
     # Published MARS counts used in the original benchmark.
 
-    snaps_test_files = run_snaps_mars_strategy(
+    snaps_test_files = run_snaps_mars_triplet_confidence_strategy(
         bmrb_ids=BMRB_IDS, DATA_DIR=DATA_DIR, OUTPUT_DIR=OUTPUT_DIR / 'mars'
     )
     snaps_results_high = assignment_table(
