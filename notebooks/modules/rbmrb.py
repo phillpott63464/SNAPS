@@ -67,18 +67,12 @@ def get_rbmrb(
                 .strip()
                 .partition('\n')
             )
-            retry_psipred = category == 'PSIPRED failed' or (
-                category == 'BMRB processing error'
-                and 'runpsipred_single' in reason
-                and '[Errno 2]' in reason
+            record_discard(
+                category or 'existing R-BMRB discard marker',
+                reason
+                or f'Discarding {key} due to {category or "an existing discard marker"}',
             )
-            if not retry_psipred:
-                record_discard(
-                    category or 'existing R-BMRB discard marker',
-                    reason
-                    or f'Discarding {key} due to {category or "an existing discard marker"}',
-                )
-                continue
+            continue
 
         try:
             silent_process_bmrb(
@@ -105,10 +99,9 @@ def get_rbmrb(
             )
 
         if filter and not analysis_result:
-            if discard_type != 'PSIPRED failed':
-                discard_file.write_text(
-                    f'{discard_type}\n{discard_reason}\n', encoding='utf-8'
-                )
+            discard_file.write_text(
+                f'{discard_type}\n{discard_reason}\n', encoding='utf-8'
+            )
             record_discard(discard_type, discard_reason)
             continue
 

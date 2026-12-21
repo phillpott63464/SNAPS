@@ -197,7 +197,7 @@ def test_rbmrb_counts_new_and_cached_bmrb_breaks(
     assert process_bmrb('123', missing_pdb, psipred_dir=tmp_path) is None
 
 
-def test_rbmrb_retries_cached_missing_psipred_without_retrying_mismatches(
+def test_rbmrb_skips_cached_missing_psipred_and_mismatches(
     tmp_path, monkeypatch
 ):
     for key in ('123', '456'):
@@ -221,13 +221,13 @@ def test_rbmrb_retries_cached_missing_psipred_without_retrying_mismatches(
     monkeypatch.setattr(rbmrb, 'analyse_bmrb', lambda **kw: (True, None, None))
     assert rbmrb.get_rbmrb(
         data_dir=tmp_path, number=1, psipred_dir=tmp_path
-    ) == ['123']
-    assert calls == ['123']
-    assert not old_marker.exists()
+    ) == []
+    assert calls == []
+    assert old_marker.exists()
     assert mismatch.exists()
 
 
-def test_rbmrb_does_not_cache_psipred_failures(tmp_path, monkeypatch):
+def test_rbmrb_caches_psipred_failures(tmp_path, monkeypatch):
     from modules.bmrb import BMRBProcessingError
 
     entry = tmp_path / '123'
@@ -236,7 +236,10 @@ def test_rbmrb_does_not_cache_psipred_failures(tmp_path, monkeypatch):
         rbmrb, 'load_dataset', lambda *a, **kw: {'entry_ID': ['123_A']}
     )
 
+    calls = []
+
     def fail(**kwargs):
+        calls.append(kwargs['bmrb_id'])
         raise BMRBProcessingError('PSIPRED failed', 'missing executable')
 
     monkeypatch.setattr(rbmrb, 'silent_process_bmrb', fail)
@@ -244,7 +247,9 @@ def test_rbmrb_does_not_cache_psipred_failures(tmp_path, monkeypatch):
         rbmrb.get_rbmrb(data_dir=tmp_path, number=1, psipred_dir=tmp_path)
         == []
     )
-    assert not (entry / '123_rbmrb_discard').exists()
+    assert (entry / '123_rbmrb_discard').read_text().startswith('PSIPRED failed\n')
+    assert rbmrb.get_rbmrb(data_dir=tmp_path, number=1, psipred_dir=tmp_path) == []
+    assert calls == ['123']
 
 
 def test_pdb_without_seqres_uses_coordinates(tmp_path):
