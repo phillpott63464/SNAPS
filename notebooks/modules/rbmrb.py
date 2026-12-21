@@ -54,6 +54,9 @@ def get_rbmrb(
 
     bmrb_ids = []
     while len(bmrb_ids) < number and len(keys) > 0:
+        if len(keys) == 0:
+            print(f'Warning: Only {len(bmrb_ids)} BMRB IDs collected due to lack of available keys, fewer than requested {number}')
+            break
         key = keys.pop(0)
         entry_dir = data_dir / key
         discard_file = entry_dir / f'{key}_rbmrb_discard'
