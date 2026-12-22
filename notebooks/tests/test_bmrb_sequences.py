@@ -1,4 +1,5 @@
 import sys
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -135,6 +136,33 @@ def test_rbmrb_discards_mismatch_before_predictions(
         data_dir=tmp_path, number=1, psipred_dir=tmp_path
     ) == ['123']
     assert not discard_file.exists()
+
+
+def test_rbmrb_records_shiftx2_timeout(tmp_path, monkeypatch, capsys):
+    from modules import bmrb
+
+    data_dir = tmp_path / '123'
+    data_dir.mkdir()
+    write_inputs(data_dir, 'ACDEFGHIKL')
+    monkeypatch.setattr(
+        rbmrb, 'load_dataset', lambda *a, **kw: {'entry_ID': ['123_A']}
+    )
+
+    def timeout(command, **kwargs):
+        assert kwargs['timeout'] == 300
+        raise subprocess.TimeoutExpired(command, kwargs['timeout'])
+
+    monkeypatch.setattr(bmrb.subprocess, 'run', timeout)
+    assert rbmrb.get_rbmrb(
+        data_dir=tmp_path, number=1, psipred_dir=tmp_path,
+        print_discard_reasons=True,
+    ) == []
+    assert (data_dir / '123_rbmrb_discard').read_text().splitlines() == [
+        'local SHIFTX2 timed out',
+        'Discarding 123 due to local SHIFTX2 timed out: Prediction exceeded 5 minutes',
+    ]
+    assert '1 discarded due to local SHIFTX2 timed out' in capsys.readouterr().out
+    assert not (data_dir / '123_break').exists()
 
 
 def test_rbmrb_accepts_threshold_with_cached_outputs(tmp_path):

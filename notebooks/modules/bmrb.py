@@ -675,12 +675,25 @@ def process_bmrb(
                         stdout=output,
                         stderr=command_stderr,
                         check=True,
-                        env={**os.environ, 'SHIFTX2_ALLOW_SHIFTX_PLUS': '1'},
+                        timeout=300,
+                        env={
+                            **os.environ,
+                            'SHIFTX2_ALLOW_SHIFTX_PLUS': '1',
+                            # Allow Python to report its timeout first while
+                            # still bounding an orphaned Podman container.
+                            'SHIFTX2_TIMEOUT_SECONDS': '310',
+                        },
                     )
                 _write_shiftx2_nef(
                     prediction_file, files['nef_file'], prediction_nef
                 )
                 prediction_nef.replace(files['shiftx2_file'])
+            except subprocess.TimeoutExpired:
+                return _failed(
+                    'local SHIFTX2 timed out',
+                    'Prediction exceeded 5 minutes',
+                    mark=False,
+                )
             except (OSError, ValueError, subprocess.CalledProcessError) as exc:
                 if not quiet:
                     print(
