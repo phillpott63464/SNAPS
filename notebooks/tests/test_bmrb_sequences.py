@@ -159,7 +159,7 @@ def test_rbmrb_counts_new_and_cached_bmrb_breaks(
     (legacy / '456_break').write_text('Gibberish')
     downloads = []
 
-    def no_linked_pdb(bmrb_id, data_dir, output_file):
+    def no_linked_pdb(bmrb_id, data_dir, output_file, *, quiet=False):
         downloads.append(bmrb_id)
         return False
 
@@ -326,3 +326,56 @@ def test_process_aligns_and_trims_before_shiftx2(
     assert shifts.get_loop('nef_chemical_shift').data == [
         ['A', '1', 'ALA', 'CA', '52.0', '.', '.', '.'],
     ]
+
+
+@pytest.mark.parametrize('quiet', [True, False])
+def test_process_bmrb_controls_subprocess_and_failure_output(
+    tmp_path, monkeypatch, capsys, quiet
+):
+    from modules import bmrb
+
+    write_inputs(tmp_path, 'ACDEFGHIKL', trimmed_sequence=None)
+    seen = []
+
+    def fail(command, **kwargs):
+        seen.append(kwargs['stderr'])
+        raise OSError('alignment failed')
+
+    monkeypatch.setattr(bmrb.subprocess, 'run', fail)
+    kwargs = {} if quiet else {'quiet': False}
+    assert process_bmrb('123', tmp_path, psipred_dir=tmp_path, **kwargs) is None
+    assert seen == [bmrb.subprocess.DEVNULL if quiet else None]
+    output = capsys.readouterr()
+    assert output.out == ''
+    assert ('alignment failed' in output.err) is not quiet
+
+
+def test_outer_psipred_setup_is_silent(tmp_path, monkeypatch):
+    import io
+    from unittest.mock import MagicMock
+
+    from modules import bmrb
+
+    monkeypatch.delenv('SNAPS_PSIPRED_DIR', raising=False)
+    monkeypatch.setattr(bmrb, 'urlopen', lambda *a, **kw: io.BytesIO(b'archive'))
+    digest = MagicMock()
+    digest.hexdigest.return_value = bmrb.PSIPRED_SHA256
+    monkeypatch.setattr(bmrb.hashlib, 'sha256', lambda *a: digest)
+    archive = MagicMock()
+    monkeypatch.setattr(bmrb.tarfile, 'open', lambda *a, **kw: archive)
+    commands = []
+    monkeypatch.setattr(
+        bmrb.subprocess, 'run', lambda command, **kwargs: commands.append(kwargs)
+    )
+
+    @bmrb.with_psipred_dir
+    def outer(psipred_dir):
+        return psipred_dir
+
+    outer()
+    assert len(commands) == 2
+    assert all(
+        command['stdout'] == bmrb.subprocess.DEVNULL
+        and command['stderr'] == bmrb.subprocess.DEVNULL
+        for command in commands
+    )

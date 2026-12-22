@@ -313,52 +313,64 @@ def run_snaps_mars_triplet_confidence_strategy(
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     output = {}
-    for bmrb_id in tqdm(bmrb_ids):
-        output[bmrb_id] = {}
-        data_dir = DATA_DIR / f'{bmrb_id}'
-        output_dir = OUTPUT_DIR / f'{bmrb_id}'
+    with tqdm(bmrb_ids) as pbar:
+        for bmrb_id in pbar:
+            pbar.set_description(f'Processing BMRB ID: {bmrb_id}')
+            output[bmrb_id] = {}
+            data_dir = DATA_DIR / f'{bmrb_id}'
+            output_dir = OUTPUT_DIR / f'{bmrb_id}'
 
-        data_dir.mkdir(parents=True, exist_ok=True)
-        output_dir.mkdir(parents=True, exist_ok=True)
-        files = process_bmrb(bmrb_id, data_dir, psipred_dir=psipred_dir)
-        if files is None:
-            continue
-        base = {
-            'obs_file': files['nef_file'],
-            'pred_file': f"{files['shiftx2_file']}:shiftx2",
-            'sequence_file': files['fasta_file'],
-            'SS_num': True,
-            'output_type': 'snaps',
-            'strategy': 'mars-confidence-triplet',
-            # 'non_diagonal': True,
-            'seq_link_threshold_ca': 0.0180,
-            'seq_link_threshold_cb': 0.0116,
-            'seq_link_threshold_co': 0.0285,
-            'sequential_weight': 3.51,
-            # 'leave_one_out': True,
-        }
-        strategy = 'default'
-        strat_files = {
-            'result_file': output_dir
-            / f'{bmrb_id}-test-result-{strategy}.txt',
-            **files,
-        }
-
-        output[bmrb_id]['default'] = strat_files
-
-        if strat_files['result_file'].exists():
-            continue
-
-        config = build_config(
-            cli_overrides={
-                'output_file': strat_files['result_file'],
-                **base,
+            data_dir.mkdir(parents=True, exist_ok=True)
+            output_dir.mkdir(parents=True, exist_ok=True)
+            pbar.set_description(
+                f'Processing BMRB ID: {bmrb_id} - Processing BMRB files'
+            )
+            files = process_bmrb(bmrb_id, data_dir, psipred_dir=psipred_dir)
+            if files is None:
+                continue
+            base = {
+                'obs_file': files['nef_file'],
+                'pred_file': f"{files['shiftx2_file']}:shiftx2",
+                'sequence_file': files['fasta_file'],
+                'SS_num': True,
+                'output_type': 'snaps',
+                'strategy': 'mars-confidence-triplet',
+                # 'non_diagonal': True,
+                'seq_link_threshold_ca': 0.0180,
+                'seq_link_threshold_cb': 0.0116,
+                'seq_link_threshold_co': 0.0285,
+                'sequential_weight': 3.51,
+                # 'leave_one_out': True,
             }
-        )
+            strategy = 'default'
+            strat_files = {
+                'result_file': output_dir
+                / f'{bmrb_id}-test-result-{strategy}.txt',
+                **files,
+            }
 
-        with open(os.devnull, 'w') as f:
-            with contextlib.redirect_stdout(f), contextlib.redirect_stderr(f):
-                run_pipeline(config)
+            output[bmrb_id]['default'] = strat_files
+            pbar.set_description(
+                f'Processing BMRB ID: {bmrb_id} - Checking result file'
+            )
+
+            if strat_files['result_file'].exists():
+                continue
+
+            config = build_config(
+                cli_overrides={
+                    'output_file': strat_files['result_file'],
+                    **base,
+                }
+            )
+
+            pbar.set_description(f'Processing BMRB ID: {bmrb_id} - Running pipeline')
+
+            with open(os.devnull, 'w') as f:
+                with contextlib.redirect_stdout(f), contextlib.redirect_stderr(f):
+                    run_pipeline(config)
+
+            pbar.set_description(f'Processing BMRB ID: {bmrb_id} - Completed')
 
     print(f'Completed {len(bmrb_ids)} BMRB IDs')
     return output

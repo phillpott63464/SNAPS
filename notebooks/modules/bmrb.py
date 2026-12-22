@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import inspect
 import os
 import re
 import shutil
@@ -38,8 +39,13 @@ PSIPRED_SHA256 = (
 
 
 def with_psipred_dir(func):
+    quiet_parameter = inspect.signature(func).parameters.get('quiet')
+
     @wraps(func)
     def wrapper(*args, **kwargs):
+        quiet = kwargs.get(
+            'quiet', quiet_parameter.default if quiet_parameter else True
+        )
         psipred_dir = kwargs.pop('psipred_dir', None) or os.environ.get(
             'SNAPS_PSIPRED_DIR'
         )
@@ -68,10 +74,14 @@ def with_psipred_dir(func):
 
             psipred_dir = temp_dir / f'psipred-{PSIPRED_COMMIT}'
             subprocess.run(
-                ['make', '-C', str(psipred_dir / 'src')], check=True
+                ['make', '-C', str(psipred_dir / 'src')], check=True,
+                stdout=subprocess.DEVNULL if quiet else None,
+                stderr=subprocess.DEVNULL if quiet else None,
             )
             subprocess.run(
-                ['make', '-C', str(psipred_dir / 'src'), 'install'], check=True
+                ['make', '-C', str(psipred_dir / 'src'), 'install'], check=True,
+                stdout=subprocess.DEVNULL if quiet else None,
+                stderr=subprocess.DEVNULL if quiet else None,
             )
             return func(
                 *args,
@@ -351,7 +361,7 @@ def _run_download_pipeline(
 
 
 def download_first_pdb_for_bmrb(
-    bmrb_id: int, data_dir: Path, output_file: Path
+    bmrb_id: int, data_dir: Path, output_file: Path, *, quiet: bool = False
 ) -> bool:
     """Download the first usable PDB structure linked from a BMRB entry."""
     if output_file.exists():
@@ -368,10 +378,11 @@ def download_first_pdb_for_bmrb(
         with urllib.request.urlopen(request) as response:
             html = response.read().decode('utf-8', errors='replace')
     except (urllib.error.URLError, OSError) as exc:
-        print(
-            f'Could not retrieve BMRB {bmrb_id} summary: {exc}',
-            file=sys.stderr,
-        )
+        if not quiet:
+            print(
+                f'Could not retrieve BMRB {bmrb_id} summary: {exc}',
+                file=sys.stderr,
+            )
         return False
 
     for pdb_id in re.findall(r"pdb-id='([0-9A-Za-z]{4})", html):
@@ -387,19 +398,21 @@ def download_first_pdb_for_bmrb(
                 )
             if usable:
                 tmp_file.replace(output_file)
-                print(
-                    f'Downloaded PDB {pdb_id} linked to BMRB {bmrb_id} -> {output_file}'
-                )
+                if not quiet:
+                    print(
+                        f'Downloaded PDB {pdb_id} linked to BMRB {bmrb_id} -> {output_file}'
+                    )
                 return True
         except (urllib.error.URLError, OSError):
             continue
         finally:
             tmp_file.unlink(missing_ok=True)
 
-    print(
-        f'No linked structure available in .pdb format for BMRB {bmrb_id}',
-        file=sys.stderr,
-    )
+    if not quiet:
+        print(
+            f'No linked structure available in .pdb format for BMRB {bmrb_id}',
+            file=sys.stderr,
+        )
     return False
 
 
@@ -476,7 +489,7 @@ def process_bmrb(
     *,
     validate_structure: Callable[[dict[str, Path]], None] | None = None,
     raise_on_failure: bool = False,
-    quiet: bool = False,
+    quiet: bool = True,
 ) -> dict | None:
     """Prepare BMRB inputs, optionally validating the trimmed PDB before prediction."""
 
@@ -540,7 +553,9 @@ def process_bmrb(
             )
 
     if files['pdb_file'].exists() == False:
-        download_first_pdb_for_bmrb(bmrb_id, data_dir, files['pdb_file'])
+        download_first_pdb_for_bmrb(
+            bmrb_id, data_dir, files['pdb_file'], quiet=quiet
+        )
         if files['pdb_file'].exists() == False:
             return _failed('no linked PDB')
 
@@ -632,10 +647,11 @@ def process_bmrb(
                         check=True,
                     )
             except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-                print(
-                    f'BMRB {bmrb_id}: structure preparation failed: {exc}',
-                    file=sys.stderr,
-                )
+                if not quiet:
+                    print(
+                        f'BMRB {bmrb_id}: structure preparation failed: {exc}',
+                        file=sys.stderr,
+                    )
                 return _failed('PDB preparation failed', str(exc))
 
         if validate_structure is not None:
@@ -666,10 +682,11 @@ def process_bmrb(
                 )
                 prediction_nef.replace(files['shiftx2_file'])
             except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-                print(
-                    f'BMRB {bmrb_id}: local SHIFTX2 failed: {exc}',
-                    file=sys.stderr,
-                )
+                if not quiet:
+                    print(
+                        f'BMRB {bmrb_id}: local SHIFTX2 failed: {exc}',
+                        file=sys.stderr,
+                    )
                 return _failed('local SHIFTX2 failed', str(exc), mark=False)
 
         if files['psipred_file'].exists() == False:
