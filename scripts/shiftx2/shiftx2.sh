@@ -27,7 +27,11 @@ if [[ ${SNAPS_LOCAL_TOOLS:-0} == 1 ]]; then
     PATH="/opt/shiftx2-python/bin:$PATH" python /opt/shiftx2/shiftx2.py \
         -i "$work_dir/input.pdb" -o "$work_dir/prediction.csv" 2>&1 | tee "$work_dir/run.log" >&2
 else
-    podman run --rm --userns=keep-id -v "$work_dir:/work:Z" "$image" \
+    timeout_args=()
+    if [[ -n ${SHIFTX2_TIMEOUT_SECONDS:-} ]]; then
+        timeout_args=(--timeout "$SHIFTX2_TIMEOUT_SECONDS")
+    fi
+    podman run --rm --userns=keep-id "${timeout_args[@]}" -v "$work_dir:/work:Z" "$image" \
         -i /work/input.pdb -o /work/prediction.csv 2>&1 | tee "$work_dir/run.log" >&2
 fi
 
